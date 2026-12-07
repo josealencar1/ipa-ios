@@ -262,7 +262,7 @@ final class ARController: NSObject, ObservableObject, UIGestureRecognizerDelegat
         updateFrame(item)
     }
 
-    private func material(for item: TextItem) -> Material {
+    private func material(for item: TextItem) -> RealityKit.Material {
         let c = item.color
         switch item.materialIndex {
         case 1: return SimpleMaterial(color: c, roughness: 0.15, isMetallic: true)
