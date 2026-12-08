@@ -53,6 +53,7 @@ struct MeshUniforms {
     float4 params;      // x metálico, y rugosidade, z emissivo, w opacidade
     float4 lightDir;
     float4 cameraPos;
+    float4 maskParams;  // x = usa máscara de pessoas, y/z = tamanho do alvo em pixels
 };
 
 struct MeshOut {
@@ -78,12 +79,20 @@ static float3 srgbToLinear(float3 c) { return pow(saturate(c), float3(2.2)); }
 static float3 linearToSrgb(float3 c) { return pow(saturate(c), float3(1.0 / 2.2)); }
 
 fragment float4 mesh_fragment(MeshOut in [[stage_in]],
-                              constant MeshUniforms &u [[buffer(1)]]) {
+                              constant MeshUniforms &u [[buffer(1)]],
+                              texture2d<float> peopleMask [[texture(0)]]) {
     float3 base = srgbToLinear(u.color.rgb);
     float metallic = u.params.x;
     float rough = clamp(u.params.y, 0.04, 1.0);
     float emissive = u.params.z;
     float alpha = saturate(u.color.a * u.params.w);
+    if (u.maskParams.x > 0.5) {
+        constexpr sampler ms(address::clamp_to_edge, filter::linear);
+        float2 suv = in.position.xy / max(u.maskParams.yz, float2(1.0));
+        float m = peopleMask.sample(ms, suv).r;
+        alpha *= 1.0 - smoothstep(0.35, 0.65, m);
+    }
+    if (alpha <= 0.0005) discard_fragment();
 
     float3 N = normalize(in.normal);
     float3 V = normalize(u.cameraPos.xyz - in.worldPos);

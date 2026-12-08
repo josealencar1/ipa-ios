@@ -2,14 +2,15 @@ import SwiftUI
 import simd
 
 enum PanelTab: String, CaseIterable, Identifiable {
-    case timeline, properties, text, animate
+    case timeline, properties, text, animate, track
     var id: String { rawValue }
     var label: String {
         switch self {
         case .timeline: return "Timeline"
-        case .properties: return "Propriedades"
+        case .properties: return "Ajustes"
         case .text: return "Texto"
         case .animate: return "Animar"
+        case .track: return "Rastrear"
         }
     }
 }
@@ -38,6 +39,7 @@ struct EditorView: View {
                     let fittedHeight = min(geo.size.height, geo.size.width / videoAspect)
                     PreviewView(model: model)
                         .aspectRatio(videoAspect, contentMode: .fit)
+                        .overlay(SurfaceOverlay(model: model, clock: model.clock))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .contentShape(Rectangle())
                         .gesture(manipulation(previewHeight: fittedHeight))
@@ -69,6 +71,8 @@ struct EditorView: View {
                             ScrollView { TextPanel(model: model).padding(.horizontal).padding(.bottom, 12) }
                         case .animate:
                             ScrollView { AnimatePanel(model: model).padding(.horizontal).padding(.bottom, 12) }
+                        case .track:
+                            ScrollView { TrackingPanel(model: model).padding(.horizontal).padding(.bottom, 12) }
                         }
                     }
                     .frame(maxHeight: .infinity)
@@ -110,7 +114,7 @@ struct EditorView: View {
     private func manipulation(previewHeight: CGFloat) -> some Gesture {
         let drag = DragGesture(minimumDistance: 4)
             .onChanged { value in
-                guard let layer = model.selectedLayer else { return }
+                guard !model.editingSurface, let layer = model.selectedLayer else { return }
                 let t = model.keyTime
                 if dragStart == nil { dragStart = layer.transform.position.value(at: t) }
                 guard let start = dragStart else { return }
@@ -126,7 +130,7 @@ struct EditorView: View {
 
         let pinch = MagnifyGesture()
             .onChanged { value in
-                guard let layer = model.selectedLayer else { return }
+                guard !model.editingSurface, let layer = model.selectedLayer else { return }
                 if pinchStart == nil { pinchStart = layer.transform.scale.value(at: model.keyTime) }
                 guard let start = pinchStart else { return }
                 let s = simd_clamp(start * Float(value.magnification),
@@ -137,7 +141,7 @@ struct EditorView: View {
 
         let rotate = RotateGesture()
             .onChanged { value in
-                guard let layer = model.selectedLayer else { return }
+                guard !model.editingSurface, let layer = model.selectedLayer else { return }
                 if rotateStart == nil { rotateStart = layer.transform.rotation.value(at: model.keyTime) }
                 guard let start = rotateStart else { return }
                 var r = start

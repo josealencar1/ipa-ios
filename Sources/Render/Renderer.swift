@@ -8,6 +8,8 @@ import simd
 struct FrameDescription {
     var project: Project
     var time: Double
+    /// Máscara de pessoas deste quadro (para camadas "atrás das pessoas").
+    var mask: OcclusionMask? = nil
 }
 
 struct MeshUniforms {
@@ -18,6 +20,7 @@ struct MeshUniforms {
     var params: SIMD4<Float>
     var lightDir: SIMD4<Float>
     var cameraPos: SIMD4<Float>
+    var maskParams: SIMD4<Float>
 }
 
 struct BGUniforms {
@@ -71,6 +74,7 @@ final class Renderer {
     private var msaaColor: MTLTexture?
     private var depthTexture: MTLTexture?
     private var meshes: [TextGeometryKey: GPUMesh] = [:]
+    private var emptyMask: MTLTexture?
 
     static let lightDirection = simd_normalize(SIMD3<Float>(-0.4, 0.8, 0.6))
 
@@ -128,6 +132,23 @@ final class Renderer {
         var cache: CVMetalTextureCache?
         CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, device, nil, &cache)
         textureCache = cache
+        emptyMask = makeMaskTexture(width: 1, height: 1, bytes: Data([0]))
+    }
+
+    /// Textura R8 a partir da máscara (nova a cada quadro: a GPU pode ainda estar lendo a anterior).
+    func makeMaskTexture(width: Int, height: Int, bytes: Data) -> MTLTexture? {
+        guard width > 0, height > 0, bytes.count >= width * height else { return nil }
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .r8Unorm, width: width, height: height, mipmapped: false)
+        desc.usage = .shaderRead
+        desc.storageMode = .shared
+        guard let tex = device.makeTexture(descriptor: desc) else { return nil }
+        bytes.withUnsafeBytes { raw in
+            if let base = raw.baseAddress {
+                tex.replace(region: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0,
+                            withBytes: base, bytesPerRow: width)
+            }
+        }
+        return tex
     }
 
     // MARK: Texturas de vídeo
@@ -251,7 +272,13 @@ final class Renderer {
         let aspect = Float(target.width) / Float(max(target.height, 1))
         let projection = float4x4.perspective(
             fovY: frame.project.camera.fovY(aspect: aspect), aspect: aspect, near: 0.01, far: 1000)
-        let view = matrix_identity_float4x4   // Fase 1: câmera fixa na origem olhando para -Z
+        // Câmera: fixa na origem olhando para -Z, ou rastreada (mundo = câmera do quadro de referência).
+        let view = frame.project.cameraTrack?.viewMatrix(at: frame.time) ?? matrix_identity_float4x4
+        let camWorld = view.inverse * SIMD4<Float>(0, 0, 0, 1)
+        var maskTexture: MTLTexture?
+        if let m = frame.mask { maskTexture = makeMaskTexture(width: m.width, height: m.height, bytes: m.bytes) }
+        enc.setFragmentTexture(maskTexture ?? emptyMask, index: 0)
+        let targetSize = SIMD2<Float>(Float(target.width), Float(target.height))
 
         enc.setRenderPipelineState(meshPipeline)
         enc.setDepthStencilState(meshDepthState)
@@ -266,6 +293,7 @@ final class Renderer {
             let extrusion = max(layer.look.extrusion.value(at: t), 0.0005)
             let depthScale = float4x4.scaling(SIMD3<Float>(1, 1, extrusion))
             let baseColor = layer.look.color.value(at: t)
+            let useMask = layer.occludedByPeople && maskTexture != nil
             enc.setVertexBuffer(mesh.vertexBuffer, offset: 0, index: 0)
 
             func draw(model: float4x4, color: RGBA, opacity: Float, indexStart: Int, indexCount: Int) {
@@ -276,7 +304,8 @@ final class Renderer {
                     color: color.simd,
                     params: layer.text.material.shaderParams(opacity: opacity),
                     lightDir: SIMD4<Float>(Renderer.lightDirection, 0),
-                    cameraPos: SIMD4<Float>(0, 0, 0, 1)
+                    cameraPos: camWorld,
+                    maskParams: SIMD4<Float>(useMask ? 1 : 0, targetSize.x, targetSize.y, 0)
                 )
                 enc.setVertexBytes(&u, length: MemoryLayout<MeshUniforms>.stride, index: 1)
                 enc.setFragmentBytes(&u, length: MemoryLayout<MeshUniforms>.stride, index: 1)

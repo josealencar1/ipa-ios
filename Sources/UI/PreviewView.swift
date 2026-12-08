@@ -46,7 +46,8 @@ final class PreviewCoordinator: NSObject, MTKViewDelegate {
         if let pb = model.playback?.currentPixelBuffer() {
             background = renderer.texture(from: pb)
         }
-        let frame = FrameDescription(project: model.project, time: model.currentTime)
+        let t = model.currentTime
+        let frame = FrameDescription(project: model.project, time: t, mask: model.masks?.frame(at: t))
         renderer.encode(commandBuffer, target: drawable.texture, background: background?.0, frame: frame)
         let keepAlive = background?.1
         commandBuffer.addCompletedHandler { _ in

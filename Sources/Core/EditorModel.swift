@@ -31,6 +31,19 @@ final class EditorModel: ObservableObject {
     let clock = PlaybackClock()
     let playback: PlaybackController?
 
+    // Rastreamento / oclusão
+    @Published var masks: MaskStore?
+    @Published var editingSurface = false
+    @Published var showTrackOverlay = true
+    @Published var surfaceQuad: [SIMD2<Float>] = EditorModel.defaultQuad
+    @Published var analysisTitle: String?
+    @Published var analysisProgress: Double = 0
+    @Published var analysisMessage: String?
+    var analysisCancelled = false
+    static let defaultQuad: [SIMD2<Float>] = [
+        SIMD2<Float>(0.25, 0.55), SIMD2<Float>(0.75, 0.55), SIMD2<Float>(0.8, 0.8), SIMD2<Float>(0.2, 0.8),
+    ]
+
     private var undoStack: [Project] = []
     private var redoStack: [Project] = []
     private var lastCoalesceKey: String?
@@ -45,6 +58,8 @@ final class EditorModel: ObservableObject {
         } else {
             playback = nil
         }
+        masks = MaskStore.load(for: project)
+        if let q = project.cameraTrack?.quad, q.count == 4 { surfaceQuad = q }
         playback?.onTime = { [weak self] t in
             guard let self = self else { return }
             self.clock.time = t

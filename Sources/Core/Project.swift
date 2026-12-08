@@ -105,6 +105,13 @@ struct Layer: Codable, Equatable, Identifiable {
     var text = TextStyle()
     var look = LayerLook()
     var animators: [TextAnimator] = []
+    /// Fica atrás das pessoas do vídeo (oclusão por máscara). Opcional para abrir projetos antigos.
+    var occludedByPeopleFlag: Bool?
+
+    var occludedByPeople: Bool {
+        get { occludedByPeopleFlag ?? false }
+        set { occludedByPeopleFlag = newValue }
+    }
 
     func isActive(at time: Double) -> Bool {
         guard visible else { return false }
@@ -197,4 +204,6 @@ struct Project: Codable, Equatable, Identifiable {
     var video: VideoInfo?
     var camera = CameraSettings()
     var layers: [Layer] = []
+    /// Câmera rastreada (nil = câmera fixa).
+    var cameraTrack: CameraTrack?
 }

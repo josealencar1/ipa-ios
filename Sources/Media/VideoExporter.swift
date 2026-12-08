@@ -59,6 +59,8 @@ final class VideoExporter {
                 progress: @escaping (Double) -> Void) async throws -> URL {
         guard let video = project.video else { throw ExportError.noVideo }
         guard let renderer = Renderer() else { throw ExportError.renderFailed }
+        let needsMask = project.layers.contains(where: { $0.occludedByPeople })
+        let masks: MaskStore? = needsMask ? MaskStore.load(for: project) : nil
 
         let asset = AVURLAsset(url: sourceURL)
         guard let vTrack = try await asset.loadTracks(withMediaType: .video).first else {
@@ -178,7 +180,7 @@ final class VideoExporter {
                             var outPB: CVPixelBuffer?
                             guard CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &outPB) == kCVReturnSuccess,
                                   let dst = outPB else { return false }
-                            let frame = FrameDescription(project: project, time: pts.seconds)
+                            let frame = FrameDescription(project: project, time: pts.seconds, mask: masks?.frame(at: pts.seconds))
                             guard renderer.renderOffline(background: src, output: dst, frame: frame) else { return false }
                             renderer.flushTextureCache()
                             guard adaptor.append(dst, withPresentationTime: pts) else { return false }
