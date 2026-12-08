@@ -6,6 +6,7 @@ Formato: data · pergunta · fontes · confirmou · NÃO confirmou
 - Fontes: https://github.blog/changelog/2026-10-16-xcode-27-runner-image-generally-available/ ; https://github.blog/changelog/2026-02-26-macos-26-is-now-generally-available-for-github-hosted-runners/ ; https://developer.apple.com/forums/thread/849096
 - Confirmou: existe imagem com Xcode 27 (labels `xcode-27`, `xcode-27-xlarge`). macos-26 GA desde fev/2026.
 - NÃO confirmou: para qual imagem `macos-latest` aponta hoje. Há relato de simuladores iOS 27 faltando no Xcode 27.
+- 2026-12-07: `macos-latest` = Xcode 26.6 (visto no log). Compila para iOS 17+ sem problema; instala no iOS 27.
 - Ação: workflow imprime `xcodebuild -version` e `xcrun simctl list runtimes`; testes usam o primeiro iPhone disponível (não fixo).
 
 ## 2026-12-07 · §6.3 Triangulação do texto

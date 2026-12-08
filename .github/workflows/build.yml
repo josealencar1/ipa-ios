@@ -37,12 +37,9 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            build 2>&1 | tee build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
-          test -d build/Build/Products/Release-iphoneos/Editor3D.app
-
-      - name: Mostrar erros de compilação
-        if: failure()
-        run: grep -n -B2 -A6 "error:" build.log | head -200 || true
+            build > build.log 2>&1 || { grep -n -A4 "error:" build.log | head -150; exit 1; }
+          tail -3 build.log
+          test -f build/Build/Products/Release-iphoneos/Editor3D.app/Editor3D
 
       - name: Empacotar .ipa
         run: |
@@ -98,8 +95,9 @@ jobs:
             -scheme Editor3D \
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath build-test \
-            2>&1 | tee test.log | grep -E "error:|Test Case|GLIFOS|EXPORT|TEST (SUCCEEDED|FAILED)|Executed" || true
-          grep -q "TEST SUCCEEDED" test.log
+            > test.log 2>&1 || STATUS=$?
+          grep -E "error:|Test Case|GLIFOS|EXPORT|TEST (SUCCEEDED|FAILED)|Executed" test.log | head -200 || true
+          exit ${STATUS:-0}
 
       - name: Mostrar falhas
         if: failure()

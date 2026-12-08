@@ -24,3 +24,11 @@ Formato: #id · título · status · causa raiz · correção
 ### #0 · Build falhou: ambiguidade `Material` (SwiftUI x RealityKit) · resolvido 2026-12-07 (commit 28dd5f6)
 - Causa raiz: `import SwiftUI` e `import RealityKit` no mesmo arquivo; `Material` existe nos dois.
 - Correção: qualificar `RealityKit.Material`. Lição: qualificar tipos ambíguos (`Material`, `Entity`?, `Transform`) sempre.
+
+### #5 · Build "verde" falso publicou .ipa quebrado (build-4) · resolvido 2026-12-07
+- Causa raiz: no workflow, `xcodebuild | tee | grep ... || true` engolia o código de saída; o teste `test -d Editor3D.app` passava porque o Xcode cria a pasta .app antes de compilar.
+- Correção: saída do xcodebuild direto para arquivo com `|| exit 1`; checagem do BINÁRIO `Editor3D.app/Editor3D`. Release build-4 apagado.
+
+### #6 · libtess2 não compilava: '../Include/tesselator.h' not found · resolvido 2026-12-07
+- Causa raiz: a libtess2 upstream usa layout Source/ + Include/; vendorizei tudo numa pasta só.
+- Correção: includes trocados para "tesselator.h" (única modificação feita na libtess2).
