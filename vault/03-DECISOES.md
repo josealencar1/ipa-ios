@@ -1,0 +1,47 @@
+# 03-DECISÕES
+
+Formato: data · decisão · alternativas · motivo · status (vigente/provisória/revogada)
+
+## 2026-12-07 · Memória do projeto na pasta `vault/` (não CLAUDE.md) · vigente
+- Motivo: pedido explícito do José; versionado junto com o código.
+
+## 2026-12-07 · Reescrever o núcleo da v1 · vigente
+- Alternativas: evoluir o `ARController`.
+- Motivo: v1 = AR ao vivo + gravação de tela. Produto = editor de vídeo existente com render offline. Código v1 removido (fica no histórico git, commit e711c40).
+
+## 2026-12-07 · Renderer Metal próprio · vigente
+- Alternativas: RealityKit (LowLevelMesh), SceneKit (excluído, descontinuado).
+- Motivo: render offline determinístico (função pura de FrameDescription → imagem), composição com vídeo/máscara no mesmo passe, MSAA, controle total. Preview e export usam o MESMO `Renderer.encode`.
+
+## 2026-12-07 · Malha de texto própria com libtess2 (regra NONZERO) · vigente
+- Alternativas: `MeshResource.generateText` (causa dos furos), earcut (não lida com contornos que se cruzam).
+- Motivo: fontes TrueType/OpenType usam nonzero; libtess2 resolve sobreposição e contraformas. Licença SGI-B 2.0 (≈MIT). Fonte vendorizada em `ThirdParty/libtess2` (commit upstream 8dbd648).
+- Tampas: TESS_POLYGONS. Laterais: TESS_BOUNDARY_CONTOURS (contornos já sem sobreposição). Normais laterais suavizadas abaixo de 35°.
+
+## 2026-12-07 · Câmera 3D do vídeo importado: planar primeiro, solve 3D depois, AE como ponte · vigente
+- José grava com a Câmera nativa, em movimento, e quer nível "absurdo". Captura AR não é o fluxo principal.
+- Ordem: (1) tracking planar + intrínsecos conhecidos → pose 6DOF; (2) solve 3D próprio (KLT + essencial + PnP + bundle adjustment); (3) import de câmera do After Effects (.jsx). Ver 06-PESQUISA §6.1.
+
+## 2026-12-07 · Export SDR Rec.709, H.264/HEVC em .mp4, mesmo PTS da origem · vigente (Fase 1)
+- HDR (HLG/Dolby Vision do iPhone) convertido para SDR na leitura. HDR de saída fica para depois.
+- Bitrate: pixels × fps × 0,15 (HEVC) ou 0,25 (H.264). 1080p30 ≈ 9,3 / 15,5 Mbps.
+
+## 2026-12-07 · iOS mínimo 17.0, Swift 5 language mode · vigente
+- Motivo: APIs SwiftUI (MagnifyGesture/RotateGesture, onChange novo), Vision de instâncias. iPhone do José está no 27. Swift 5 mode evita erros de concorrência estrita compilando às cegas.
+
+## 2026-12-07 · Manter bundle id `com.jose.artexto3d` · vigente
+- Motivo: v2 substitui a v1 no iPhone sem gastar outra das 3 vagas do Apple ID gratuito. Nome exibido: "Editor 3D".
+
+## 2026-12-07 · Testes automáticos no simulador do Actions · vigente
+- `GlyphCoverageTests`: compara pixel a pixel o preenchimento oficial do glifo com nossos triângulos (10 fontes, 14 caracteres, limite 3%).
+- `ExportTests`: gera vídeo sintético, exporta com texto, confere tamanho, nº de quadros, texto visível e fundo preservado.
+- Job de teste separado: falha de teste não bloqueia o .ipa, mas precisa ser corrigida.
+
+## Dependências (todas permissivas)
+| Lib | Licença | Onde |
+|---|---|---|
+| libtess2 | SGI Free Software License B 2.0 (≈MIT) | ThirdParty/libtess2 (LICENSE.txt vai junto no app) |
+
+## Pendentes
+- Fonte das máscaras de pessoa no export (Vision accurate por quadro + suavização) — Fase 2.
+- Formato do arquivo de câmera importada do AE — Fase 2.

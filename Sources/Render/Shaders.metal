@@ -1,0 +1,112 @@
+#include <metal_stdlib>
+using namespace metal;
+
+// ---------- Fundo (quadro do vídeo) ----------
+
+struct BGUniforms {
+    int rotation;      // 0, 90, 180, 270 (preferredTransform do vídeo)
+    float opacity;
+    float2 pad;
+};
+
+struct BGOut {
+    float4 position [[position]];
+    float2 uv;
+};
+
+// Converte UV do quadro "como aparece" para UV do quadro gravado (natural).
+static float2 orientUV(float2 uv, int rotation) {
+    if (rotation == 90)  return float2(uv.y, 1.0 - uv.x);
+    if (rotation == 180) return float2(1.0 - uv.x, 1.0 - uv.y);
+    if (rotation == 270) return float2(1.0 - uv.y, uv.x);
+    return uv;
+}
+
+vertex BGOut bg_vertex(uint vid [[vertex_id]], constant BGUniforms &u [[buffer(0)]]) {
+    float2 p = float2(float((vid << 1) & 2), float(vid & 2));   // triângulo que cobre a tela
+    BGOut o;
+    o.position = float4(p * 2.0 - 1.0, 0.0, 1.0);
+    o.uv = orientUV(float2(p.x, 1.0 - p.y), u.rotation);
+    return o;
+}
+
+fragment float4 bg_fragment(BGOut in [[stage_in]],
+                            texture2d<float> tex [[texture(0)]],
+                            constant BGUniforms &u [[buffer(0)]]) {
+    constexpr sampler s(address::clamp_to_edge, filter::linear);
+    float4 c = tex.sample(s, in.uv);
+    return float4(c.rgb, 1.0);
+}
+
+// ---------- Malhas 3D ----------
+
+struct MeshVertex {
+    packed_float3 position;
+    packed_float3 normal;
+};
+
+struct MeshUniforms {
+    float4x4 mvp;
+    float4x4 model;
+    float4x4 normalMatrix;
+    float4 color;       // sRGB + alfa
+    float4 params;      // x metálico, y rugosidade, z emissivo, w opacidade
+    float4 lightDir;
+    float4 cameraPos;
+};
+
+struct MeshOut {
+    float4 position [[position]];
+    float3 worldPos;
+    float3 normal;
+};
+
+vertex MeshOut mesh_vertex(uint vid [[vertex_id]],
+                           const device MeshVertex *verts [[buffer(0)]],
+                           constant MeshUniforms &u [[buffer(1)]]) {
+    MeshVertex v = verts[vid];
+    float3 p = float3(v.position);
+    float3 n = float3(v.normal);
+    MeshOut o;
+    o.position = u.mvp * float4(p, 1.0);
+    o.worldPos = (u.model * float4(p, 1.0)).xyz;
+    o.normal = (u.normalMatrix * float4(n, 0.0)).xyz;
+    return o;
+}
+
+static float3 srgbToLinear(float3 c) { return pow(saturate(c), float3(2.2)); }
+static float3 linearToSrgb(float3 c) { return pow(saturate(c), float3(1.0 / 2.2)); }
+
+fragment float4 mesh_fragment(MeshOut in [[stage_in]],
+                              constant MeshUniforms &u [[buffer(1)]]) {
+    float3 base = srgbToLinear(u.color.rgb);
+    float metallic = u.params.x;
+    float rough = clamp(u.params.y, 0.04, 1.0);
+    float emissive = u.params.z;
+    float alpha = saturate(u.color.a * u.params.w);
+
+    float3 N = normalize(in.normal);
+    float3 V = normalize(u.cameraPos.xyz - in.worldPos);
+    if (dot(N, V) < 0.0) N = -N;
+    float3 L = normalize(u.lightDir.xyz);
+    float3 H = normalize(L + V);
+
+    float ndl = saturate(dot(N, L));
+    float ndh = saturate(dot(N, H));
+    float shininess = mix(512.0, 4.0, rough);
+    float spec = pow(ndh, shininess) * (shininess + 8.0) / 25.13;
+
+    // ambiente de estúdio falso (céu claro em cima, chão escuro embaixo)
+    float3 R = reflect(-V, N);
+    float sky = saturate(R.y * 0.5 + 0.5);
+    float3 env = mix(float3(0.06, 0.055, 0.05), float3(0.95, 0.95, 1.0), sky);
+
+    float3 diffuseColor = base * (1.0 - metallic);
+    float3 specColor = mix(float3(0.04), base, metallic);
+    float3 ambient = diffuseColor * 0.35 + specColor * env * (1.0 - rough * 0.7) * mix(0.3, 1.0, metallic);
+    float3 color = ambient + (diffuseColor * ndl + specColor * spec * ndl) * 1.1;
+    color = mix(color, base * 1.4 + 0.1, emissive);
+
+    float3 outColor = linearToSrgb(color);
+    return float4(outColor * alpha, alpha);   // pré-multiplicado
+}

@@ -14,6 +14,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Versões do Xcode e SDK
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i ios || true
+
       - name: Instalar XcodeGen
         run: brew install xcodegen
 
@@ -22,32 +27,80 @@ jobs:
 
       - name: Compilar (sem assinatura)
         run: |
+          set -o pipefail
           xcodebuild \
-            -project ARTexto3D.xcodeproj \
-            -scheme ARTexto3D \
+            -project Editor3D.xcodeproj \
+            -scheme Editor3D \
             -configuration Release \
             -sdk iphoneos \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            build
+            build 2>&1 | tee build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
+          test -d build/Build/Products/Release-iphoneos/Editor3D.app
+
+      - name: Mostrar erros de compilação
+        if: failure()
+        run: grep -n -B2 -A6 "error:" build.log | head -200 || true
 
       - name: Empacotar .ipa
         run: |
           mkdir Payload
-          cp -R build/Build/Products/Release-iphoneos/ARTexto3D.app Payload/
-          zip -r ARTexto3D.ipa Payload
+          cp -R build/Build/Products/Release-iphoneos/Editor3D.app Payload/
+          zip -qr Editor3D.ipa Payload
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ARTexto3D-ipa
-          path: ARTexto3D.ipa
+          name: Editor3D-ipa
+          path: Editor3D.ipa
 
       - name: Publicar Release com o .ipa
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: Texto 3D AR - build ${{ github.run_number }}
-          files: ARTexto3D.ipa
+          name: Editor 3D - build ${{ github.run_number }}
+          files: Editor3D.ipa
           make_latest: true
+
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar XcodeGen
+        run: brew install xcodegen
+
+      - name: Gerar projeto Xcode
+        run: xcodegen generate
+
+      - name: Escolher simulador
+        id: sim
+        run: |
+          xcrun simctl list runtimes
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json, sys
+          d = json.load(sys.stdin)['devices']
+          for runtime, devs in sorted(d.items(), reverse=True):
+              if 'iOS' not in runtime: continue
+              for x in devs:
+                  if x['name'].startswith('iPhone'):
+                      print(x['udid']); sys.exit(0)
+          ")
+          echo "Simulador: $UDID"
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+
+      - name: Testes (letras sem furo + export de ponta a ponta)
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project Editor3D.xcodeproj \
+            -scheme Editor3D \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build-test \
+            2>&1 | tee test.log | grep -E "error:|Test Case|GLIFOS|EXPORT|TEST (SUCCEEDED|FAILED)|Executed" || true
+          grep -q "TEST SUCCEEDED" test.log
+
+      - name: Mostrar falhas
+        if: failure()
+        run: grep -n -B3 -A8 -E "error:|failed" test.log | head -250 || true

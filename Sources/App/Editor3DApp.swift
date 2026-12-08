@@ -1,10 +1,10 @@
 import SwiftUI
 
 @main
-struct ARTexto3DApp: App {
+struct Editor3DApp: App {
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            HomeView()
                 .preferredColorScheme(.dark)
         }
     }
