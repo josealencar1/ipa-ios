@@ -19,5 +19,6 @@ Depois leia, nesta ordem: 08-LOG (última entrada) → 04-ROADMAP → 02-ARQUITE
 - José: iPhone 15 Pro Max (LiDAR), grava na Câmera nativa EM MOVIMENTO, exporta 1080p30. Quer nível AE.
 - build-6: editor estilo AE (timeline, keyframes, curvas, animadores, presets); 14 testes ok no simulador. Ver 09-MAPA.
 - build-8: Fase 2 escrita (rastreamento por superfície + oclusão por pessoas), 20 testes ok no simulador; falta validar com vídeo real.
-- Próximo: feedback do José com vídeo real; depois efeitos.
+- build-12: efeitos por camada (brilho, sombra, desfoque, desfoque de movimento) + ícone minimalista; 22 testes ok.
+- Próximo: José testar efeitos e rastreamento no aparelho; depois copiar/colar keyframes, modos de mesclagem, luz e sombras 3D (F3).
 - Builds lidos com `gh run list` / `gh run view <id> --log-failed`.

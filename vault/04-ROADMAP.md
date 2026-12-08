@@ -7,7 +7,7 @@ Cada fase termina com um `.ipa` instalável e critérios de aceite verificados (
 | 0 Descoberta | ler repo, perguntas ao José, pesquisa §6, vault, arquitetura, resumo de 1 página com riscos | FEITA (2026-12-07) |
 | 1 Núcleo | renderer + texto 3D sem furos + projeto/timeline básicos + importar vídeo + exportar com texto estático | FEITA (build-5/6, testes no simulador) |
 | 2 Tracking e oclusão | Captura AR com pose, importar câmera externa, tracking planar, oclusão por pessoas, gizmos 3D | PARCIAL (build-8): tracking planar + oclusão por pessoas, testados com dados sintéticos; falta aceite com vídeo real. Captura AR, câmera externa e gizmos: pendentes |
-| 3 Estilo AE | animadores de texto, keyframes e curvas, presets, materiais, sombras, motion blur, luz | PARCIAL (build-6): animadores, keyframes, curvas, presets; falta sombras, motion blur, luz |
+| 3 Estilo AE | animadores de texto, keyframes e curvas, presets, materiais, sombras, motion blur, luz | PARCIAL (build-12): animadores, keyframes, curvas, presets, brilho, sombra projetada, desfoque, motion blur; falta luz e sombras 3D, mesclagem |
 | 4 Assets | fontes, imagens, vídeos como planos, modelos 3D, shadow catcher | pendente |
 | 5 Polimento | desempenho, bugs, templates, ponte AE | pendente |
 

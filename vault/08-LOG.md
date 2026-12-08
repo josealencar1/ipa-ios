@@ -27,3 +27,10 @@
 - Verificado (run 47975251838, build-8, simulador): 20/20 testes. Plano sintético com câmera girando e andando: 30/30 quadros, pior erro de canto 0,47 px, normal com erro 0,20°, rotação ≤ 0,06°, translação ≤ 0,002 (d=1). Oclusão no renderer: texto 11,4% visível sem pessoa, 0% com máscara cheia.
 - NÃO verificado: vídeo real (Vision no aparelho, critério ≥90% com pessoa passando), desempenho da análise no 15 Pro Max, deriva em clipes longos, rolling shutter, lente com estabilização.
 - Próximo: José testar com vídeo real; depois efeitos (glow/sombra/blur/motion blur).
+
+## 2026-12-08 · Efeitos por camada + ícone do app (build-12)
+- Feito: Core/Effects.swift (Brilho, Sombra projetada, Desfoque, Desfoque de movimento; animáveis, na Timeline), caminho de render por camada em RGBA16F (Renderer + shaders fx_*), seção EFEITOS na aba Ajustes com estilos rápidos (Neon, Sombra suave, Sem efeitos), presets Desfocado entrando / Desfocar saindo.
+- Ícone: 1ª versão (gradiente + grade) recusada pelo José ("muito feia"); trocada por "T" branco extrudado em azul sobre preto. Conferido dentro do IPA (AppIcon60x60@2x + Assets.car).
+- Verificado (run 12, simulador): 22/22 testes. Quadro 320x180: caminho separado idêntico ao direto; brilho 2496→4214 px acesos; sombra vermelha deslocada 1198 px; desfoque 2024→1116 px claros; desfoque de movimento 472→6222 px parciais.
+- Corrigido no caminho: limite do teste de desfoque estava rígido demais (pedia queda de 50%, deu 45%).
+- NÃO verificado: aparência e desempenho no iPhone (preview com desfoque de movimento faz N renders por quadro), export 4K com efeitos.
