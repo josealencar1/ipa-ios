@@ -171,11 +171,7 @@ struct PropertiesPanel: View {
     var body: some View {
         if let layer = model.selectedLayer {
             VStack(spacing: 8) {
-                Text("Cronômetro ligado = mudar o valor grava keyframe no tempo atual (igual ao After Effects). Arraste no vídeo para mover, pinça para escalar, gire com 2 dedos.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                let descs = PropertyRegistry.descriptors(for: layer).filter { $0.group == "Transformar" || $0.group == "Aparência" }
+                let descs = PropertyRegistry.descriptors(for: layer).filter { $0.group == "Transformar" }
                 ForEach(descs) { d in
                     PropRow(model: model, clock: model.clock, layerID: layer.id, desc: d)
                 }
@@ -200,7 +196,6 @@ struct PropertiesPanel: View {
                 Stepper("Semente \(layer.transform.wiggleSeed)", value: model.binding(\.transform.wiggleSeed, default: 1, key: "wiggleS"), in: 1...999)
                     .font(.caption)
 
-                EffectsSection(model: model, layer: layer)
             }
         } else {
             NoSelection()
@@ -217,7 +212,6 @@ struct EffectsSection: View {
     var body: some View {
         let fx = layer.effects
         VStack(spacing: 8) {
-            SectionTitle(text: "EFEITOS")
             Text("Tamanhos em px de um vídeo 1080p (o export em 4K fica igual). Com o cronômetro ligado, os efeitos também viram keyframes na Timeline.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)

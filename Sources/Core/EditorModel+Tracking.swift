@@ -53,9 +53,17 @@ extension EditorModel {
 
     // MARK: Câmera
 
-    func trackCamera() {
+    /// Região usada no modo livre: o quadro quase inteiro (pessoas são excluídas pela máscara, se houver).
+    static let freeQuad: [SIMD2<Float>] = [
+        SIMD2<Float>(0.06, 0.06), SIMD2<Float>(0.94, 0.06), SIMD2<Float>(0.94, 0.94), SIMD2<Float>(0.06, 0.94),
+    ]
+
+    /// Rastreia a câmera. `onSurface == false` (padrão): usa o quadro inteiro e o texto fica flutuando
+    /// onde estiver. `true`: usa a superfície desenhada pelo usuário (para prender o texto nela).
+    func trackCamera(onSurface: Bool = false) {
         guard !isAnalyzing, let info = project.video, let url = ProjectStore.videoURL(for: project) else { return }
-        let quad = surfaceQuad
+        let quad = onSurface ? surfaceQuad : EditorModel.freeQuad
+        let free = !onSurface
         let refTime = keyTime
         let focal = project.camera.focalLength35mm
         let distance = project.cameraTrack?.distance ?? 3
@@ -87,7 +95,9 @@ extension EditorModel {
                 if self?.analysisCancelled ?? true { throw AnalysisError.cancelled }
                 let tracked = result.homographies.filter { $0 != nil }.count
                 guard tracked >= 2 else {
-                    throw AnalysisError.trackingFailed("Não achei pontos suficientes na superfície. Escolha uma área com textura (piso, parede com detalhes, mesa) e sem pessoas.")
+                    throw AnalysisError.trackingFailed(free
+                        ? "Não achei detalhes suficientes no vídeo para seguir a câmera. Vídeos muito escuros, borrados ou de parede lisa não funcionam."
+                        : "Não achei pontos suficientes na superfície. Escolha uma área com textura (piso, parede com detalhes, mesa) e sem pessoas.")
                 }
                 let fov = CameraSettings(focalLength35mm: focal).fovY(aspect: Float(W) / Float(H))
                 let K = Intrinsics(width: W, height: H, fovY: Double(fov))
@@ -95,8 +105,9 @@ extension EditorModel {
                                                    quad: quadPx.map { SIMD2<Double>(Double($0.x), Double($0.y)) }) else {
                     throw AnalysisError.trackingFailed("Não consegui calcular a câmera a partir dessa superfície.")
                 }
-                let track = CameraTrack.build(result: result, solution: sol, times: video.times, quad: quad,
+                var track = CameraTrack.build(result: result, solution: sol, times: video.times, quad: quad,
                                               focal: focal, width: W, height: H, distance: distance)
+                track.freeMode = free
                 await MainActor.run {
                     guard let self = self else { return }
                     self.update { $0.cameraTrack = track }
@@ -131,6 +142,7 @@ extension EditorModel {
         var new = CameraTrack.build(result: result, solution: sol, times: times, quad: tr.quad,
                                     focal: focal, width: W, height: H, distance: tr.distance)
         new.enabled = tr.enabled
+        new.freeMode = tr.freeMode
         update {
             $0.cameraTrack = new
             $0.camera.focalLength35mm = focal

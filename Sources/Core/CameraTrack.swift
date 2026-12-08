@@ -20,6 +20,9 @@ struct TrackHomography: Codable, Equatable {
 
 /// Câmera rastreada a partir de uma superfície plana.
 struct CameraTrack: Codable, Equatable {
+    /// true = rastreado pelo quadro inteiro (texto flutuando livre na cena, sem superfície escolhida).
+    var freeMode: Bool?
+    var isFree: Bool { freeMode ?? false }
     var enabled = true
     var referenceTime: Double
     /// Cantos da superfície no quadro de referência, normalizados (0...1, y para baixo).

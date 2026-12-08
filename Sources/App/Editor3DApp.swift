@@ -6,6 +6,7 @@ struct Editor3DApp: App {
         WindowGroup {
             HomeView()
                 .preferredColorScheme(.dark)
+                .tint(Theme.accent)
         }
     }
 }

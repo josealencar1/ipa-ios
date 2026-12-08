@@ -35,6 +35,8 @@ final class EditorModel: ObservableObject {
 
     // Rastreamento / oclusão
     @Published var masks: MaskStore?
+    /// Miniaturas do vídeo para a timeline.
+    @Published var filmstrip: [FilmFrame] = []
     @Published var editingSurface = false
     @Published var showTrackOverlay = true
     @Published var surfaceQuad: [SIMD2<Float>] = EditorModel.defaultQuad
@@ -54,7 +56,7 @@ final class EditorModel: ObservableObject {
 
     init(project: Project) {
         self.project = project
-        self.selectedLayerID = project.layers.first?.id
+        self.selectedLayerID = nil
         if let url = ProjectStore.videoURL(for: project), FileManager.default.fileExists(atPath: url.path) {
             playback = PlaybackController(url: url)
         } else {
@@ -417,7 +419,7 @@ final class EditorModel: ObservableObject {
     func deleteSelected() {
         guard let id = selectedLayerID else { return }
         update { $0.layers.removeAll { $0.id == id } }
-        selectedLayerID = project.layers.last?.id
+        selectedLayerID = nil
     }
 
     func toggleVisibility(_ id: UUID) {

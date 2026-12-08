@@ -1,25 +1,15 @@
 import SwiftUI
 import simd
 
-enum PanelTab: String, CaseIterable, Identifiable {
-    case timeline, properties, text, animate, track
-    var id: String { rawValue }
-    var label: String {
-        switch self {
-        case .timeline: return "Timeline"
-        case .properties: return "Ajustes"
-        case .text: return "Texto"
-        case .animate: return "Animar"
-        case .track: return "Rastrear"
-        }
-    }
-}
-
+/// Editor: vídeo em cima, controles de tempo, timeline com a linha do "agora" no meio
+/// e uma barra de ferramentas que muda conforme o que está selecionado.
 struct EditorView: View {
     @StateObject private var model: EditorModel
-    @State private var tab: PanelTab = .timeline
-    @State private var tallPanel = false
+    @State private var tool: EditorTool?
     @State private var showExport = false
+    @State private var showTutorial = false
+    @AppStorage("tutorialSeen.v1") private var tutorialSeen = false
+    @AppStorage("gestureHints.v1") private var gestureHints = 0
     @State private var dragStart: SIMD3<Float>?
     @State private var pinchStart: SIMD3<Float>?
     @State private var rotateStart: SIMD3<Float>?
@@ -33,74 +23,65 @@ struct EditorView: View {
     }
 
     var body: some View {
-        GeometryReader { outer in
-            VStack(spacing: 0) {
-                GeometryReader { geo in
-                    let fittedHeight = min(geo.size.height, geo.size.width / videoAspect)
-                    PreviewView(model: model)
-                        .aspectRatio(videoAspect, contentMode: .fit)
-                        .overlay(SurfaceOverlay(model: model, clock: model.clock))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .contentShape(Rectangle())
-                        .gesture(manipulation(previewHeight: fittedHeight))
-                }
-                .background(Color.black)
-
-                TransportBar(model: model, clock: model.clock)
-
-                VStack(spacing: 6) {
-                    HStack(spacing: 8) {
-                        Picker("Painel", selection: $tab) {
-                            ForEach(PanelTab.allCases) { t in Text(t.label).tag(t) }
-                        }
-                        .pickerStyle(.segmented)
-                        Button { withAnimation(.easeInOut(duration: 0.2)) { tallPanel.toggle() } } label: {
-                            Image(systemName: tallPanel ? "chevron.down" : "chevron.up")
-                                .frame(width: 28, height: 28)
-                        }
-                    }
-                    .padding(.horizontal, 10)
-
-                    Group {
-                        switch tab {
-                        case .timeline:
-                            TimelinePanel(model: model)
-                        case .properties:
-                            ScrollView { PropertiesPanel(model: model).padding(.horizontal).padding(.bottom, 12) }
-                        case .text:
-                            ScrollView { TextPanel(model: model).padding(.horizontal).padding(.bottom, 12) }
-                        case .animate:
-                            ScrollView { AnimatePanel(model: model).padding(.horizontal).padding(.bottom, 12) }
-                        case .track:
-                            ScrollView { TrackingPanel(model: model).padding(.horizontal).padding(.bottom, 12) }
-                        }
-                    }
-                    .frame(maxHeight: .infinity)
-                }
-                .padding(.top, 6)
-                .frame(height: tallPanel ? outer.size.height * 0.62 : max(300, outer.size.height * 0.42))
-                .background(.ultraThinMaterial)
-            }
+        VStack(spacing: 0) {
+            preview
+            TransportControls(model: model, clock: model.clock)
+            SimpleTimeline(model: model, clock: model.clock,
+                           onAddText: addText,
+                           onEditText: { tool = .edit })
+                .frame(height: 196)
+                .background(Theme.surface)
+            toolbar
         }
+        .background(Theme.bg.ignoresSafeArea())
         .navigationTitle(model.project.name)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarBackground(Theme.bg, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbar(.visible, for: .navigationBar)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button { model.undo() } label: { Image(systemName: "arrow.uturn.backward") }
                     .disabled(!model.canUndo)
+                    .accessibilityLabel("Desfazer")
                 Button { model.redo() } label: { Image(systemName: "arrow.uturn.forward") }
                     .disabled(!model.canRedo)
+                    .accessibilityLabel("Refazer")
                 Button {
                     model.pause()
                     model.saveNow()
                     showExport = true
                 } label: {
-                    Image(systemName: "square.and.arrow.up")
+                    Text("Exportar").font(.subheadline.weight(.semibold))
                 }
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .controlSize(.small)
             }
+        }
+        .sheet(item: $tool) { t in
+            ToolSheetContent(model: model, tool: t, onDone: { tool = nil })
+                .presentationDetents(t.detents)
+                .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+                .presentationBackground(Theme.bg)
+                .presentationCornerRadius(24)
+                .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showExport) {
             ExportView(project: model.project)
+        }
+        .fullScreenCover(isPresented: $showTutorial) {
+            OnboardingView {
+                tutorialSeen = true
+                showTutorial = false
+            }
+        }
+        .onAppear {
+            model.loadFilmstrip()
+            if !tutorialSeen { showTutorial = true }
+        }
+        .onChange(of: model.selectedLayerID) { _, id in
+            if id != nil { gestureHints += 1 }
         }
         .onDisappear {
             model.pause()
@@ -108,15 +89,129 @@ struct EditorView: View {
         }
     }
 
-    // MARK: Gestos no viewport (1 dedo move, pinça escala, 2 dedos giram)
-    // Seguem a regra do AE: com cronômetro ligado, o gesto grava keyframe no tempo atual.
+    private func addText() {
+        model.addTextLayer()
+        tool = .edit
+    }
+
+    // MARK: Vídeo
+
+    private var preview: some View {
+        GeometryReader { geo in
+            let fittedHeight = min(geo.size.height, geo.size.width / videoAspect)
+            ZStack(alignment: .top) {
+                PreviewView(model: model)
+                    .aspectRatio(videoAspect, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(SurfaceOverlay(model: model, clock: model.clock))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .gesture(manipulation(previewHeight: fittedHeight))
+                previewHint
+                    .padding(.top, 10)
+                if let title = model.analysisTitle {
+                    Button { tool = title.contains("pessoas") ? .people : .track } label: {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small).tint(.white)
+                            Text("\(title) \(Int((model.analysisProgress * 100).rounded()))%")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Capsule().fill(.black.opacity(0.7)))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.top, 10)
+                }
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.top, 6)
+    }
+
+    @ViewBuilder
+    private var previewHint: some View {
+        if model.analysisTitle == nil && !model.editingSurface {
+            if model.project.layers.isEmpty {
+                HintLabel(icon: "text.badge.plus", text: "Toque em Texto para adicionar")
+            } else if model.selectedLayer == nil {
+                HintLabel(icon: "hand.tap", text: "Toque num texto na timeline para editar")
+            } else if gestureHints <= 5 {
+                HintLabel(icon: "hand.draw", text: "Arraste: mover · pinça: tamanho · 2 dedos: girar")
+            }
+        } else if model.editingSurface {
+            HintLabel(icon: "hand.point.up.left", text: "Arraste os 4 cantos amarelos sobre a superfície")
+        }
+    }
+
+    // MARK: Barra de ferramentas
+
+    @ViewBuilder
+    private var toolbar: some View {
+        Group {
+            if let layer = model.selectedLayer {
+                HStack(spacing: 0) {
+                    ToolButton(icon: "chevron.down", title: "Fechar") {
+                        model.selectedLayerID = nil
+                    }
+                    .padding(.horizontal, 6)
+                    Rectangle().fill(Theme.line).frame(width: 1, height: 44)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 4) {
+                            ToolButton(icon: "pencil", title: "Editar") { tool = .edit }
+                            ToolButton(icon: "paintpalette", title: "Estilo") { tool = .style }
+                            ToolButton(icon: "move.3d", title: "Mover") { tool = .move }
+                            ToolButton(icon: "sparkles", title: "Animar") { tool = .animate }
+                            ToolButton(icon: "wand.and.stars", title: "Efeitos") { tool = .effects }
+                            ToolButton(icon: "clock", title: "Tempo") { tool = .timing }
+                            ToolButton(icon: "diamond", title: "Keyframes") { tool = .keyframes }
+                            ToolButton(icon: "scissors", title: "Dividir") { model.splitSelected() }
+                            ToolButton(icon: "plus.square.on.square", title: "Duplicar") { model.duplicateSelected() }
+                            ToolButton(icon: "person.crop.rectangle", title: "Pessoas") { tool = .people }
+                            ToolButton(icon: layer.visible ? "eye.slash" : "eye", title: layer.visible ? "Ocultar" : "Mostrar") {
+                                model.toggleVisibility(layer.id)
+                            }
+                            ToolButton(icon: "square.3.layers.3d.top.filled", title: "Frente") { model.moveSelected(up: true) }
+                            ToolButton(icon: "square.3.layers.3d.bottom.filled", title: "Trás") { model.moveSelected(up: false) }
+                        }
+                        .padding(.horizontal, 6)
+                    }
+                    Rectangle().fill(Theme.line).frame(width: 1, height: 44)
+                    ToolButton(icon: "trash", title: "Apagar", tint: Theme.danger) {
+                        model.deleteSelected()
+                    }
+                    .padding(.horizontal, 6)
+                }
+            } else {
+                HStack(spacing: 0) {
+                    ToolButton(icon: "textformat", title: "Texto", highlighted: true, action: addText)
+                    Spacer()
+                    ToolButton(icon: "scope", title: "Rastrear") { tool = .track }
+                    Spacer()
+                    ToolButton(icon: "person.crop.rectangle", title: "Pessoas") { tool = .people }
+                    Spacer()
+                    ToolButton(icon: "diamond", title: "Keyframes") { tool = .keyframes }
+                    Spacer()
+                    ToolButton(icon: "questionmark.circle", title: "Ajuda") { showTutorial = true }
+                }
+                .padding(.horizontal, 16)
+            }
+        }
+        .frame(height: 76)
+        .frame(maxWidth: .infinity)
+        .background(Theme.bg)
+        .animation(.easeInOut(duration: 0.18), value: model.selectedLayerID)
+    }
+
+    // MARK: Gestos no vídeo (1 dedo move, pinça escala, 2 dedos giram)
+    // Com keyframes ligados (botão Marcar ou cronômetro), o gesto grava keyframe no tempo atual.
 
     private func manipulation(previewHeight: CGFloat) -> some Gesture {
         let drag = DragGesture(minimumDistance: 4)
             .onChanged { value in
                 guard !model.editingSurface, let layer = model.selectedLayer else { return }
                 let t = model.keyTime
-                if dragStart == nil { dragStart = layer.transform.position.value(at: t) }
+                if dragStart == nil { dragStart = layer.transform.position.value(at: t); model.pause() }
                 guard let start = dragStart else { return }
                 let fov = model.project.camera.fovY(aspect: Float(videoAspect))
                 let depth = max(-start.z, 0.05)
@@ -154,48 +249,72 @@ struct EditorView: View {
     }
 }
 
-struct TransportBar: View {
-    let model: EditorModel
+/// Tempo atual, play e o botão Marcar (keyframe de um toque).
+struct TransportControls: View {
+    @ObservedObject var model: EditorModel
     @ObservedObject var clock: PlaybackClock
 
     var body: some View {
-        VStack(spacing: 0) {
-            Slider(value: Binding(get: { clock.time }, set: { model.seek(to: model.snap($0)) }),
-                   in: 0...max(model.duration, 0.01))
-                .controlSize(.mini)
-                .padding(.horizontal)
-            controls
-        }
-    }
-
-    private var controls: some View {
-        HStack(spacing: 10) {
-            Button { model.stepFrame(-1) } label: { Image(systemName: "backward.frame.fill") }
-            Button { model.togglePlay() } label: {
-                Image(systemName: clock.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.title3)
-                    .frame(width: 34, height: 34)
+        HStack(spacing: 0) {
+            HStack(spacing: 3) {
+                Text(Self.format(clock.time))
+                    .foregroundStyle(.white)
+                Text("/ " + Self.format(model.duration))
+                    .foregroundStyle(Theme.muted)
             }
-            Button { model.stepFrame(1) } label: { Image(systemName: "forward.frame.fill") }
-            Spacer()
-            Text(Self.format(clock.time))
-                .font(.callout.monospacedDigit())
-            Text("q \(Int((clock.time * model.fps).rounded()))")
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
-            Spacer()
-            Button { model.jumpToKey(forward: false) } label: { Image(systemName: "arrowtriangle.left.fill") }
-            Button { model.jumpToKey(forward: true) } label: { Image(systemName: "arrowtriangle.right.fill") }
+            .font(.system(size: 13, weight: .medium).monospacedDigit())
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            HStack(spacing: 18) {
+                Button { model.stepFrame(-1) } label: {
+                    Image(systemName: "backward.frame.fill").font(.system(size: 15))
+                }
+                .accessibilityLabel("Quadro anterior")
+                Button { model.togglePlay() } label: {
+                    Image(systemName: clock.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundStyle(Theme.bg)
+                        .frame(width: 46, height: 46)
+                        .background(Circle().fill(Color.white))
+                }
+                .buttonStyle(PressableStyle())
+                .accessibilityLabel(clock.isPlaying ? "Pausar" : "Tocar")
+                Button { model.stepFrame(1) } label: {
+                    Image(systemName: "forward.frame.fill").font(.system(size: 15))
+                }
+                .accessibilityLabel("Próximo quadro")
+            }
+            .foregroundStyle(.white)
+
+            Group {
+                if model.selectedLayer != nil {
+                    let marked = model.hasTransformKeyHere
+                    Button {
+                        Theme.haptic(.medium)
+                        model.toggleTransformKeys()
+                    } label: {
+                        Label(marked ? "Marcado" : "Marcar", systemImage: marked ? "diamond.fill" : "diamond")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(marked ? Theme.bg : Theme.key)
+                            .padding(.horizontal, 11)
+                            .frame(height: 30)
+                            .background(Capsule().fill(marked ? Theme.key : Theme.key.opacity(0.15)))
+                    }
+                    .buttonStyle(PressableStyle())
+                } else {
+                    Color.clear.frame(height: 30)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .buttonStyle(.borderless)
-        .padding(.horizontal)
-        .padding(.vertical, 4)
+        .padding(.horizontal, 14)
+        .frame(height: 62)
     }
 
     static func format(_ t: Double) -> String {
         let total = max(t, 0)
         let m = Int(total) / 60
         let s = total - Double(m * 60)
-        return String(format: "%d:%05.2f", m, s)
+        return String(format: "%d:%04.1f", m, s)
     }
 }
