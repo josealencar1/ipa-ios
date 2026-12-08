@@ -12,9 +12,11 @@ Depois leia, nesta ordem: 08-LOG (última entrada) → 04-ROADMAP → 02-ARQUITE
 | 06-PESQUISA.md | pesquisas com link, data, o que confirmou |
 | 07-BUILD-E-INSTALACAO.md | como compila, instala, armadilhas |
 | 08-LOG.md | uma entrada por sessão |
+| 09-MAPA-AFTER-EFFECTS.md | recursos do AE x status no app |
 
 ## Estado atual (máx. 10 linhas)
 - 2026-12-07: Fase 0 feita. Fase 1 (núcleo) escrita: Metal + texto libtess2 + projeto/undo + import + preview + export.
 - José: iPhone 15 Pro Max (LiDAR), grava na Câmera nativa EM MOVIMENTO, exporta 1080p30. Quer nível AE.
-- Próximo: ver build/testes do Actions, corrigir, entregar .ipa; depois Fase 2 (tracking planar + oclusão por pessoas).
+- build-6: editor estilo AE (timeline, keyframes, curvas, animadores, presets); 14 testes ok no simulador. Ver 09-MAPA.
+- Próximo: efeitos (glow/sombra/blur/motion blur), depois Fase 2 (tracking planar + oclusão por pessoas).
 - Builds lidos com `gh run list` / `gh run view <id> --log-failed`.

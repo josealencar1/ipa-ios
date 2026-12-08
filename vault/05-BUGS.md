@@ -32,3 +32,7 @@ Formato: #id · título · status · causa raiz · correção
 ### #6 · libtess2 não compilava: '../Include/tesselator.h' not found · resolvido 2026-12-07
 - Causa raiz: a libtess2 upstream usa layout Source/ + Include/; vendorizei tudo numa pasta só.
 - Correção: includes trocados para "tesselator.h" (única modificação feita na libtess2).
+
+## #7 Export com fundo preto — RESOLVIDO (build-6)
+- Causa: `CVMetalTextureCacheCreateTextureFromImage` falha com buffers do AVAssetReader que não são IOSurface.
+- Correção: `Renderer.texture(from:)` cai para cópia CPU (`replace(region:)`). Teste de export confere azul do canto (156).

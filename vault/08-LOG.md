@@ -12,3 +12,11 @@
 - Pesquisa §6 registrada (06-PESQUISA). Decisões em 03-DECISOES.
 - Escrito: Sources/{App,Core,Text,Render,Media,UI}, libtess2 vendorizada, testes (glifos + export), workflow com job de teste no simulador.
 - NÃO verificado no aparelho. Verificação automática = job `test` do Actions.
+
+## 2026-12-07 · Sessão 1 (cont.) · Editor estilo After Effects
+- Pedido do José: "ver na timeline tudo e ajustar tudo com keyframe… entrada saída efeito… opções do After".
+- Feito: Track/Keyframe (bezier, hold, cronômetro), animadores de texto, PropertyRegistry, timeline (régua, navegador, mover/aparar, keyframes arrastáveis, zoom), editor de curva, 21 presets, abas Timeline/Propriedades/Texto/Animar. Mapa em 09-MAPA-AFTER-EFFECTS.
+- Corrigido bug #7: fundo preto no export (buffer do AVAssetReader sem IOSurface → cópia CPU).
+- Verificado (Actions run 47968130397, build-6): compila; 14 testes passam no simulador (10 animação, 3 glifos, export com fundo azul 156 e texto 11,1%).
+- NÃO verificado: interface no aparelho (gestos, timeline, curva), desempenho com muitos animadores.
+- Próximo: efeitos (glow, sombra, blur, motion blur) via offscreen por camada; depois Fase 2 (tracking + oclusão).
