@@ -208,4 +208,6 @@ struct Project: Codable, Equatable, Identifiable {
     var layers: [Layer] = []
     /// Câmera rastreada (nil = câmera fixa).
     var cameraTrack: CameraTrack?
+    /// Legendas (nil = sem legendas; opcional para abrir projetos antigos).
+    var captions: CaptionTrack?
 }

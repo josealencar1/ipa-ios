@@ -96,7 +96,7 @@ jobs:
             -destination "id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath build-test \
             > test.log 2>&1 || STATUS=$?
-          grep -E "error:|Test Case|GLIFOS|EXPORT|TRACK|SOLVER|OCLUS|EFEITOS|TEST (SUCCEEDED|FAILED)|Executed" test.log | head -200 || true
+          grep -E "error:|Test Case|GLIFOS|EXPORT|TRACK|SOLVER|OCLUS|EFEITOS|LEGENDAS|TEST (SUCCEEDED|FAILED)|Executed" test.log | head -200 || true
           exit ${STATUS:-0}
 
       - name: Mostrar falhas

@@ -98,6 +98,8 @@ final class Renderer {
     private let accumulatePipeline: MTLRenderPipelineState
     private let blurPipeline: MTLRenderPipelineState
     private let compositePipeline: MTLRenderPipelineState
+    private let overlayPipeline: MTLRenderPipelineState
+    private let captions = CaptionRasterizer()
     private var pool: [String: [MTLTexture]] = [:]
     private var poolUse: [String: Int] = [:]
 
@@ -165,6 +167,10 @@ final class Renderer {
             blurPipeline = try device.makeRenderPipelineState(descriptor: fsDesc("fx_blur", .rgba16Float, blend: nil))
             compositePipeline = try device.makeRenderPipelineState(
                 descriptor: fsDesc("fx_composite", .bgra8Unorm, blend: .oneMinusSourceAlpha))
+            let ov = fsDesc("overlay_fragment", .bgra8Unorm, blend: .oneMinusSourceAlpha)
+            ov.label = "legenda"
+            ov.vertexFunction = library.makeFunction(name: "overlay_vertex")
+            overlayPipeline = try device.makeRenderPipelineState(descriptor: ov)
         } catch {
             print("Renderer: falha ao criar pipeline: \(error)")
             return nil
@@ -368,6 +374,41 @@ final class Renderer {
             renderEffectLayer(commandBuffer, layer: layer, frame: frame, fps: fps, aspect: aspect,
                               target: target, mask: maskTexture)
         }
+
+        // 3) Legendas: por cima de tudo, em 2D.
+        if let track = frame.project.captions {
+            drawCaptions(commandBuffer, track: track, time: t, target: target)
+        }
+    }
+
+    /// Desenha a legenda do instante (imagem da CPU) por cima do quadro.
+    private func drawCaptions(_ cb: MTLCommandBuffer, track: CaptionTrack, time t: Double, target: MTLTexture) {
+        guard let img = captions.render(track, time: t, width: target.width, height: target.height) else { return }
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: img.width,
+                                                            height: img.height, mipmapped: false)
+        desc.usage = .shaderRead
+        desc.storageMode = .shared
+        guard let tex = device.makeTexture(descriptor: desc) else { return }
+        img.bytes.withUnsafeBytes { raw in
+            if let base = raw.baseAddress {
+                tex.replace(region: MTLRegionMake2D(0, 0, img.width, img.height), mipmapLevel: 0,
+                            withBytes: base, bytesPerRow: img.width * 4)
+            }
+        }
+        let h = Float(target.height)
+        let y0 = 1 - 2 * Float(img.top) / h
+        let y1 = 1 - 2 * Float(img.top + img.height) / h
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = target
+        pass.colorAttachments[0].loadAction = .load
+        pass.colorAttachments[0].storeAction = .store
+        guard let enc = cb.makeRenderCommandEncoder(descriptor: pass) else { return }
+        enc.setRenderPipelineState(overlayPipeline)
+        var rect = SIMD4<Float>(-1, y0, 1, y1)
+        enc.setVertexBytes(&rect, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
+        enc.setFragmentTexture(tex, index: 0)
+        enc.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+        enc.endEncoding()
     }
 
     /// Desenha as malhas de uma camada no encoder atual (pipeline e profundidade já definidos).

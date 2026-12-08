@@ -209,3 +209,22 @@ fragment float4 fx_composite(FSOut in [[stage_in]],
     }
     return c;
 }
+
+// MARK: - Legendas (imagem 2D desenhada pela CPU, composta por cima)
+
+struct OverlayParams {
+    float4 rect; // x0, y0 (topo), x1, y1 (base) em NDC
+};
+
+vertex FSOut overlay_vertex(uint vid [[vertex_id]], constant OverlayParams &p [[buffer(0)]]) {
+    float2 uv = float2((vid == 1 || vid == 3) ? 1.0 : 0.0, (vid >= 2) ? 1.0 : 0.0);
+    FSOut o;
+    o.position = float4(mix(p.rect.x, p.rect.z, uv.x), mix(p.rect.y, p.rect.w, uv.y), 0, 1);
+    o.uv = uv;
+    return o;
+}
+
+fragment float4 overlay_fragment(FSOut in [[stage_in]], texture2d<float> tex [[texture(0)]]) {
+    constexpr sampler s(address::clamp_to_edge, filter::linear);
+    return tex.sample(s, in.uv);
+}

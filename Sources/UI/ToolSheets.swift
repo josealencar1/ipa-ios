@@ -3,6 +3,7 @@ import SwiftUI
 /// Ferramentas da barra de baixo. Cada uma abre um painel que deixa o vídeo visível em cima.
 enum EditorTool: String, Identifiable {
     case edit, style, move, animate, effects, timing, keyframes, track, people
+    case captions, captionAnimate, captionStyle, captionList, captionEdit
 
     var id: String { rawValue }
 
@@ -17,6 +18,8 @@ enum EditorTool: String, Identifiable {
         case .keyframes: return "Keyframes"
         case .track: return "Rastrear câmera"
         case .people: return "Pessoas na frente"
+        case .captions, .captionAnimate, .captionStyle, .captionList: return "Legendas"
+        case .captionEdit: return "Corrigir legenda"
         }
     }
 
@@ -31,6 +34,8 @@ enum EditorTool: String, Identifiable {
         case .keyframes: return "diamond"
         case .track: return "scope"
         case .people: return "person.crop.rectangle"
+        case .captions, .captionAnimate, .captionStyle, .captionList: return "captions.bubble"
+        case .captionEdit: return "text.cursor"
         }
     }
 
@@ -45,11 +50,16 @@ enum EditorTool: String, Identifiable {
         case .keyframes: return "Modo avançado, como no After Effects: cada propriedade tem um cronômetro. Ligado, mudar o valor grava um keyframe no tempo atual."
         case .track: return "Faz o texto acompanhar o movimento da câmera, como se estivesse no lugar de verdade. Ele fica flutuando onde você colocou."
         case .people: return "Recorta as pessoas do vídeo para o texto passar por trás delas."
+        case .captions, .captionAnimate, .captionStyle, .captionList, .captionEdit: return nil
         }
     }
 
     var detents: Set<PresentationDetent> {
-        self == .keyframes ? [.large] : [.height(340), .medium, .large]
+        switch self {
+        case .keyframes: return [.large]
+        case .captions, .captionAnimate, .captionStyle, .captionList: return [.medium, .large]
+        default: return [.height(340), .medium, .large]
+        }
     }
 }
 
@@ -97,6 +107,16 @@ struct ToolSheetContent: View {
             TrackingPanel(model: model, section: .camera)
         case .people:
             TrackingPanel(model: model, section: .people)
+        case .captions:
+            CaptionsPanel(model: model, tab: .create)
+        case .captionAnimate:
+            CaptionsPanel(model: model, tab: .animate)
+        case .captionStyle:
+            CaptionsPanel(model: model, tab: .style)
+        case .captionList:
+            CaptionsPanel(model: model, tab: .list)
+        case .captionEdit:
+            CaptionSegmentPanel(model: model, clock: model.clock)
         default:
             if let layer = model.selectedLayer {
                 switch tool {

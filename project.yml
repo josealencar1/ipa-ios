@@ -18,6 +18,7 @@ targets:
         UILaunchScreen: {}
         NSPhotoLibraryUsageDescription: Para importar vídeos da sua galeria.
         NSPhotoLibraryAddUsageDescription: Para salvar os vídeos exportados na sua galeria.
+        NSSpeechRecognitionUsageDescription: Para criar legendas a partir da fala do vídeo. O reconhecimento é feito no próprio iPhone.
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: false
         UISupportedInterfaceOrientations:

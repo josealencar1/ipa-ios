@@ -20,8 +20,19 @@ struct KeyRef: Equatable, Identifiable {
 final class EditorModel: ObservableObject {
     @Published private(set) var project: Project
     @Published var selectedLayerID: UUID? {
-        didSet { if oldValue != selectedLayerID { selectedKeys.removeAll(); focusKey = nil } }
+        didSet {
+            if oldValue != selectedLayerID { selectedKeys.removeAll(); focusKey = nil }
+            if selectedLayerID != nil { selectedCaptionID = nil }
+        }
     }
+    /// Bloco de legenda selecionado na timeline.
+    @Published var selectedCaptionID: UUID? {
+        didSet { if selectedCaptionID != nil && selectedLayerID != nil { selectedLayerID = nil } }
+    }
+    /// Gerando legendas: progresso (0...1) e texto; nil = parado.
+    @Published var captionProgress: Double?
+    @Published var captionStatus = ""
+    @Published var captionError: String?
     /// Keyframes selecionados na timeline (da camada selecionada).
     @Published var selectedKeys: Set<UUID> = []
     @Published var focusKey: KeyRef?
@@ -158,6 +169,7 @@ final class EditorModel: ObservableObject {
         if let id = selectedLayerID, !project.layers.contains(where: { $0.id == id }) {
             selectedLayerID = project.layers.first?.id
         }
+        if let c = selectedCaptionID, project.captions?.index(of: c) == nil { selectedCaptionID = nil }
     }
 
     // MARK: Salvar

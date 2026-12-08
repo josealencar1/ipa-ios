@@ -7,6 +7,7 @@ struct SimpleTimeline: View {
     @ObservedObject var clock: PlaybackClock
     var onAddText: () -> Void
     var onEditText: () -> Void
+    var onEditCaption: () -> Void = {}
 
     @State private var pxPerSec: CGFloat = 60
     @State private var scrubStart: Double?
@@ -16,6 +17,7 @@ struct SimpleTimeline: View {
     static let rulerHeight: CGFloat = 18
     static let stripHeight: CGFloat = 46
     static let gap: CGFloat = 6
+    static let captionHeight: CGFloat = 30
 
     var body: some View {
         GeometryReader { geo in
@@ -25,7 +27,8 @@ struct SimpleTimeline: View {
             let pps = pxPerSec
             let map: (Double) -> CGFloat = { center + CGFloat($0 - now) * pps }
             let layers = Array(model.project.layers.reversed())
-            let fixed = Self.rulerHeight + Self.stripHeight + Self.gap * 3 + 34
+            let hasCaps = model.hasCaptions
+            let fixed = Self.rulerHeight + Self.stripHeight + Self.gap * 3 + 34 + (hasCaps ? Self.captionHeight + Self.gap : 0)
             let rowH = layers.isEmpty ? 34 : min(max((geo.size.height - fixed) / CGFloat(layers.count) - Self.gap, 22), 36)
 
             ZStack(alignment: .topLeading) {
@@ -34,6 +37,11 @@ struct SimpleTimeline: View {
                         .frame(height: Self.rulerHeight)
                     filmstrip(map: map, width: w)
                         .frame(height: Self.stripHeight)
+                    if hasCaps, let track = model.project.captions {
+                        CaptionLane(model: model, track: track, map: map, width: w, pxPerSec: pps,
+                                    onEdit: onEditCaption)
+                            .frame(width: w, height: Self.captionHeight, alignment: .leading)
+                    }
                     if layers.isEmpty {
                         HStack {
                             Spacer()
@@ -77,7 +85,7 @@ struct SimpleTimeline: View {
             .frame(width: w, height: geo.size.height, alignment: .topLeading)
             .clipped()
             .contentShape(Rectangle())
-            .onTapGesture { model.selectedLayerID = nil }
+            .onTapGesture { model.selectedLayerID = nil; model.selectedCaptionID = nil }
             .gesture(scrubGesture)
             .simultaneousGesture(zoomGesture)
             .onAppear {
@@ -330,6 +338,120 @@ struct TimelineClip: View {
                         let t = base + Double(v.translation.width / max(pxPerSec, 1))
                         // o cursor não anda durante o corte (a timeline deslizaria sob o dedo)
                         if isIn { model.trimIn(o, to: t) } else { model.trimOut(o, to: t) }
+                    }
+                    .onEnded { _ in original = nil; Theme.haptic() }
+            )
+    }
+}
+
+// MARK: - Faixa das legendas
+
+/// Uma faixa com um bloco por legenda. Toque seleciona (de novo: corrigir), arrastar a selecionada
+/// move no tempo, as alças brancas mudam início e fim.
+struct CaptionLane: View {
+    @ObservedObject var model: EditorModel
+    let track: CaptionTrack
+    let map: (Double) -> CGFloat
+    let width: CGFloat
+    let pxPerSec: CGFloat
+    let onEdit: () -> Void
+
+    @State private var original: CaptionTrack?
+    @State private var scrubStart: Double?
+
+    var body: some View {
+        let selected = model.selectedCaptionID
+        ZStack(alignment: .leading) {
+            ForEach(track.segments) { seg in
+                let x0 = map(seg.start), x1 = map(seg.end)
+                if x1 > -40 && x0 < width + 40 {
+                    block(seg, x0: x0, x1: x1, isSelected: seg.id == selected)
+                }
+            }
+            if let id = selected, let seg = track.segments.first(where: { $0.id == id }) {
+                handle(seg, isIn: true).offset(x: map(seg.start) - 26)
+                handle(seg, isIn: false).offset(x: map(seg.end) - 4)
+            }
+        }
+        .frame(width: width, height: SimpleTimeline.captionHeight, alignment: .leading)
+        .opacity(track.enabled ? 1 : 0.4)
+    }
+
+    private func block(_ seg: CaptionSegment, x0: CGFloat, x1: CGFloat, isSelected: Bool) -> some View {
+        let w = max(x1 - x0 - 1.5, 4)
+        let color = Color(red: 1.0, green: 0.62, blue: 0.04)
+        return ZStack(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(isSelected ? color : color.opacity(0.26))
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(isSelected ? Color.white : color.opacity(0.7), lineWidth: isSelected ? 2 : 1)
+            if w > 22 {
+                Text(track.style.uppercase ? seg.text.uppercased() : seg.text)
+                    .font(.system(size: 10, weight: .semibold))
+                    .lineLimit(1)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 5)
+            }
+        }
+        .frame(width: w, height: SimpleTimeline.captionHeight)
+        .offset(x: x0)
+        .onTapGesture {
+            Theme.haptic()
+            if isSelected { onEdit() } else {
+                model.selectedCaptionID = seg.id
+                if model.clock.time < seg.start || model.clock.time >= seg.end { model.seek(to: seg.start) }
+            }
+        }
+        .gesture(drag(seg, isSelected: isSelected))
+        .contextMenu {
+            Button { model.selectedCaptionID = seg.id; onEdit() } label: { Label("Corrigir", systemImage: "text.cursor") }
+            Button { model.selectedCaptionID = seg.id; model.splitCaptionAtPlayhead() } label: { Label("Dividir no cursor", systemImage: "scissors") }
+            Button { model.selectedCaptionID = seg.id; model.mergeCaptionWithNext() } label: { Label("Juntar com a próxima", systemImage: "arrow.merge") }
+            Divider()
+            Button(role: .destructive) { model.deleteCaption(seg.id) } label: { Label("Apagar legenda", systemImage: "trash") }
+        }
+    }
+
+    private func drag(_ seg: CaptionSegment, isSelected: Bool) -> some Gesture {
+        DragGesture(minimumDistance: 4)
+            .onChanged { v in
+                let dt = Double(v.translation.width / max(pxPerSec, 1))
+                if isSelected {
+                    if original == nil { original = model.project.captions; model.pause() }
+                    if let o = original { model.shiftCaption(o, id: seg.id, by: dt) }
+                } else {
+                    if scrubStart == nil { scrubStart = model.clock.time; model.pause() }
+                    model.seek(to: min(max((scrubStart ?? 0) - dt, 0), model.duration))
+                }
+            }
+            .onEnded { _ in
+                original = nil
+                if scrubStart != nil {
+                    scrubStart = nil
+                    model.seek(to: model.snap(model.clock.time))
+                }
+            }
+    }
+
+    private func handle(_ seg: CaptionSegment, isIn: Bool) -> some View {
+        RoundedRectangle(cornerRadius: 4, style: .continuous)
+            .fill(Color.white)
+            .frame(width: 10, height: SimpleTimeline.captionHeight)
+            .overlay(
+                Image(systemName: isIn ? "chevron.compact.left" : "chevron.compact.right")
+                    .font(.system(size: 10, weight: .heavy))
+                    .foregroundStyle(Color(red: 1.0, green: 0.62, blue: 0.04))
+            )
+            .frame(width: 30, height: SimpleTimeline.captionHeight + 6)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 1)
+                    .onChanged { v in
+                        if original == nil { original = model.project.captions; model.pause() }
+                        guard let o = original, let os = o.segments.first(where: { $0.id == seg.id }) else { return }
+                        let dt = Double(v.translation.width / max(pxPerSec, 1))
+                        if isIn { model.trimCaption(o, id: seg.id, start: os.start + dt) }
+                        else { model.trimCaption(o, id: seg.id, end: os.end + dt) }
                     }
                     .onEnded { _ in original = nil; Theme.haptic() }
             )

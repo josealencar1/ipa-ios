@@ -28,7 +28,8 @@ struct EditorView: View {
             TransportControls(model: model, clock: model.clock)
             SimpleTimeline(model: model, clock: model.clock,
                            onAddText: addText,
-                           onEditText: { tool = .edit })
+                           onEditText: { tool = .edit },
+                           onEditCaption: { tool = .captionEdit })
                 .frame(height: 196)
                 .background(Theme.surface)
             toolbar
@@ -109,6 +110,20 @@ struct EditorView: View {
                     .gesture(manipulation(previewHeight: fittedHeight))
                 previewHint
                     .padding(.top, 10)
+                if let p = model.captionProgress {
+                    Button { tool = .captions } label: {
+                        HStack(spacing: 8) {
+                            ProgressView().controlSize(.small).tint(.white)
+                            Text("Legendas \(Int((p * 100).rounded()))%")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Capsule().fill(.black.opacity(0.7)))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.top, model.analysisTitle == nil ? 10 : 50)
+                }
                 if let title = model.analysisTitle {
                     Button { tool = title.contains("pessoas") ? .people : .track } label: {
                         HStack(spacing: 8) {
@@ -182,9 +197,36 @@ struct EditorView: View {
                     }
                     .padding(.horizontal, 6)
                 }
+            } else if let cap = model.selectedCaption {
+                HStack(spacing: 0) {
+                    ToolButton(icon: "chevron.down", title: "Fechar") {
+                        model.selectedCaptionID = nil
+                    }
+                    .padding(.horizontal, 6)
+                    Rectangle().fill(Theme.line).frame(width: 1, height: 44)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 4) {
+                            ToolButton(icon: "text.cursor", title: "Corrigir") { tool = .captionEdit }
+                            ToolButton(icon: "scissors", title: "Dividir") { model.splitCaptionAtPlayhead() }
+                            ToolButton(icon: "arrow.merge", title: "Juntar") { model.mergeCaptionWithNext() }
+                            ToolButton(icon: "sparkles", title: "Animação") { tool = .captionAnimate }
+                            ToolButton(icon: "paintpalette", title: "Estilo") { tool = .captionStyle }
+                            ToolButton(icon: "list.bullet", title: "Lista") { tool = .captionList }
+                            ToolButton(icon: "slider.horizontal.3", title: "Divisão") { tool = .captions }
+                        }
+                        .padding(.horizontal, 6)
+                    }
+                    Rectangle().fill(Theme.line).frame(width: 1, height: 44)
+                    ToolButton(icon: "trash", title: "Apagar", tint: Theme.danger) {
+                        model.deleteCaption(cap.id)
+                    }
+                    .padding(.horizontal, 6)
+                }
             } else {
                 HStack(spacing: 0) {
                     ToolButton(icon: "textformat", title: "Texto", highlighted: true, action: addText)
+                    Spacer()
+                    ToolButton(icon: "captions.bubble", title: "Legendas") { tool = .captions }
                     Spacer()
                     ToolButton(icon: "scope", title: "Rastrear") { tool = .track }
                     Spacer()
@@ -194,13 +236,14 @@ struct EditorView: View {
                     Spacer()
                     ToolButton(icon: "questionmark.circle", title: "Ajuda") { showTutorial = true }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 10)
             }
         }
         .frame(height: 76)
         .frame(maxWidth: .infinity)
         .background(Theme.bg)
         .animation(.easeInOut(duration: 0.18), value: model.selectedLayerID)
+        .animation(.easeInOut(duration: 0.18), value: model.selectedCaptionID)
     }
 
     // MARK: Gestos no vídeo (1 dedo move, pinça escala, 2 dedos giram)
