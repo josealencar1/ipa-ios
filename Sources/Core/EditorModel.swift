@@ -25,6 +25,8 @@ final class EditorModel: ObservableObject {
     /// Keyframes selecionados na timeline (da camada selecionada).
     @Published var selectedKeys: Set<UUID> = []
     @Published var focusKey: KeyRef?
+    /// Keyframes copiados (vale entre camadas e projetos abertos nesta sessão).
+    @Published var keyClipboard: KeyClipboard?
     /// Propriedade em foco (para "adicionar keyframe" na barra da timeline).
     @Published var focusPropID: String?
 
@@ -260,6 +262,34 @@ final class EditorModel: ObservableObject {
         if selectedLayerID != layerID { selectedLayerID = layerID }
         selectedKeys = Set(d.track(in: l).keyInfos.map { $0.id })
         focusPropID = propID
+    }
+
+    // MARK: Copiar / colar keyframes (Ctrl+C / Ctrl+V do AE)
+
+    func copySelectedKeys() {
+        guard let l = selectedLayer, !selectedKeys.isEmpty,
+              let clip = KeyClipboardOps.copy(from: l, ids: selectedKeys) else { return }
+        keyClipboard = clip
+    }
+
+    func cutSelectedKeys() {
+        copySelectedKeys()
+        if keyClipboard != nil { deleteSelectedKeys() }
+    }
+
+    /// Cola na camada selecionada: o keyframe mais cedo cai no cursor. Os colados ficam selecionados.
+    func pasteKeys() {
+        guard let clip = keyClipboard, let id = selectedLayerID else { return }
+        let t = keyTime
+        let focus = focusPropID
+        var newIDs: [UUID] = []
+        updateLayer(id, key: nil) { l in
+            newIDs = KeyClipboardOps.paste(clip, into: &l, at: t, focusPropID: focus)
+        }
+        if !newIDs.isEmpty {
+            selectedKeys = Set(newIDs)
+            focusKey = nil
+        }
     }
 
     func deleteSelectedKeys() {

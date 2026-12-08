@@ -123,4 +123,56 @@ final class AnimationTests: XCTestCase {
         let back = try JSONDecoder().decode(Project.self, from: data)
         XCTAssertEqual(back.layers, p.layers)
     }
+
+    // MARK: Copiar / colar keyframes
+
+    func testCopyPasteKeyframes() throws {
+        var a = Layer()
+        a.transform.position.setKey(SIMD3<Float>(0, 0, -3), at: 1)
+        a.transform.position.setKey(SIMD3<Float>(1, 0, -3), at: 2)
+        a.transform.opacity.setKey(0, at: 1.5)
+        let pid = try XCTUnwrap(a.transform.position.keys.first?.id)
+        a.transform.position.applyEase(.easyEase, keyID: pid)
+        let ids = Set(a.transform.position.keys.map(\.id) + a.transform.opacity.keys.map(\.id))
+        let clip = try XCTUnwrap(KeyClipboardOps.copy(from: a, ids: ids))
+        XCTAssertEqual(clip.totalKeys, 3)
+        XCTAssertEqual(clip.earliest, 1, accuracy: 1e-9)
+
+        // Cola em outra camada no tempo 4: mantém o espaçamento entre propriedades.
+        var b = Layer()
+        let pasted = KeyClipboardOps.paste(clip, into: &b, at: 4, focusPropID: nil)
+        XCTAssertEqual(pasted.count, 3)
+        XCTAssertEqual(b.transform.position.keys.map(\.time), [4, 5])
+        XCTAssertEqual(b.transform.opacity.keys.map(\.time), [4.5])
+        XCTAssertEqual(b.transform.position.value(at: 5).x, 1, accuracy: 1e-5)
+        XCTAssertEqual(b.transform.position.keys[0].easeOut, 1.0 / 3.0, accuracy: 1e-9, "curva não veio junto")
+        XCTAssertTrue(Set(pasted).isDisjoint(with: ids), "IDs repetidos")
+
+        // Colar de novo no mesmo lugar substitui (não duplica) os keyframes.
+        _ = KeyClipboardOps.paste(clip, into: &b, at: 4, focusPropID: nil)
+        XCTAssertEqual(b.transform.position.keys.count, 2)
+
+        // Uma propriedade só: cola na propriedade em foco do mesmo tipo (Posição -> Giro); tipo diferente é ignorado.
+        let posOnly = try XCTUnwrap(KeyClipboardOps.copy(from: a, ids: Set(a.transform.position.keys.map(\.id))))
+        var c = Layer()
+        _ = KeyClipboardOps.paste(posOnly, into: &c, at: 0, focusPropID: "rotation")
+        XCTAssertEqual(c.transform.rotation.keys.count, 2)
+        XCTAssertFalse(c.transform.position.isAnimated)
+        var d = Layer()
+        _ = KeyClipboardOps.paste(posOnly, into: &d, at: 0, focusPropID: "opacity")
+        XCTAssertEqual(d.transform.position.keys.count, 2, "tipo diferente: volta para a mesma propriedade")
+        XCTAssertFalse(d.transform.opacity.isAnimated)
+
+        // Animadores: cola no animador de mesma posição da camada de destino.
+        var src = Layer()
+        AnimationPreset.typewriter.apply(to: &src, duration: 1, currentTime: 0, videoDuration: 10)
+        let aIDs = Set(src.animators[0].start.keys.map(\.id))
+        let aClip = try XCTUnwrap(KeyClipboardOps.copy(from: src, ids: aIDs))
+        var dst = Layer()
+        dst.animators = [TextAnimator()]
+        _ = KeyClipboardOps.paste(aClip, into: &dst, at: 2, focusPropID: nil)
+        XCTAssertEqual(dst.animators[0].start.keys.map(\.time), [2, 3])
+        var none = Layer()
+        XCTAssertTrue(KeyClipboardOps.paste(aClip, into: &none, at: 2, focusPropID: nil).isEmpty)
+    }
 }

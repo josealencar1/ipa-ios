@@ -111,6 +111,19 @@ struct TimelinePanel: View {
                 .disabled(model.selectedKeys.isEmpty)
                 Button { curveTarget = model.focusKey } label: { Image(systemName: "chart.xyaxis.line") }
                     .disabled(model.focusKey == nil)
+                Menu {
+                    Button { model.copySelectedKeys() } label: { Label("Copiar keyframes", systemImage: "doc.on.doc") }
+                        .disabled(model.selectedKeys.isEmpty)
+                    Button { model.cutSelectedKeys() } label: { Label("Recortar keyframes", systemImage: "scissors") }
+                        .disabled(model.selectedKeys.isEmpty)
+                    Button { model.pasteKeys() } label: {
+                        Label(model.keyClipboard.map { "Colar \($0.totalKeys) no cursor" } ?? "Colar no cursor",
+                              systemImage: "doc.on.clipboard")
+                    }
+                    .disabled(model.keyClipboard == nil || model.selectedLayer == nil)
+                } label: {
+                    Image(systemName: model.keyClipboard == nil ? "doc.on.doc" : "doc.on.clipboard")
+                }
                 Button(role: .destructive) { model.deleteSelectedKeys() } label: { Image(systemName: "trash") }
                     .disabled(model.selectedKeys.isEmpty)
 
