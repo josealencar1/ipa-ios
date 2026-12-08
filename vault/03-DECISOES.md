@@ -37,11 +37,19 @@ Formato: data · decisão · alternativas · motivo · status (vigente/provisór
 - `ExportTests`: gera vídeo sintético, exporta com texto, confere tamanho, nº de quadros, texto visível e fundo preservado.
 - Job de teste separado: falha de teste não bloqueia o .ipa, mas precisa ser corrigida.
 
+## 2026-12-08 · Rastreamento de câmera por superfície (planar) · vigente
+- Decisão: o usuário marca 4 cantos numa superfície (piso/parede/mesa); KLT piramidal próprio (Shi-Tomasi, ida e volta) + RANSAC de homografia por par de quadros, encadeado a partir do quadro de referência (para frente e para trás). Pessoas (máscara) ficam fora dos pontos.
+- Câmera: lente conhecida (CameraSettings, 26 mm padrão); para cada normal candidata, K⁻¹HK deve ser R + t·nᵀ; busca em grade + refino; prior leve de "retângulo" desempata quando a câmera quase não anda. Mundo = câmera do quadro de referência (texto já posicionado não muda nesse quadro). Distância da superfície é ajustável sem rastrear de novo (t escala com d); lente exige recálculo, mas usa as homografias guardadas.
+- Alternativas: Vision VNHomographicImageRegistration (global, não restringe à superfície), SfM completo (fica para depois), importar câmera do AE (depois).
+- Limite conhecido: deriva por encadeamento em clipes longos; sem correção de rolling shutter; superfície precisa de textura.
+
+## 2026-12-08 · Oclusão por pessoas · vigente
+- VNGeneratePersonSegmentationRequest (.accurate) em todos os quadros, reamostrado para orientação de exibição (lado maior 384), suavização temporal 1-2-1, cache `people.mask` na pasta do projeto. Shader multiplica a opacidade por 1 − smoothstep(0,35; 0,65; máscara) nas camadas marcadas "atrás das pessoas". Mesmo caminho no preview e no export.
+
 ## Dependências (todas permissivas)
 | Lib | Licença | Onde |
 |---|---|---|
 | libtess2 | SGI Free Software License B 2.0 (≈MIT) | ThirdParty/libtess2 (LICENSE.txt vai junto no app) |
 
 ## Pendentes
-- Fonte das máscaras de pessoa no export (Vision accurate por quadro + suavização) — Fase 2.
 - Formato do arquivo de câmera importada do AE — Fase 2.

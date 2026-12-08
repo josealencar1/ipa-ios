@@ -20,3 +20,10 @@
 - Verificado (Actions run 47968130397, build-6): compila; 14 testes passam no simulador (10 animação, 3 glifos, export com fundo azul 156 e texto 11,1%).
 - NÃO verificado: interface no aparelho (gestos, timeline, curva), desempenho com muitos animadores.
 - Próximo: efeitos (glow, sombra, blur, motion blur) via offscreen por camada; depois Fase 2 (tracking + oclusão).
+
+## 2026-12-08 · Fase 2 · Rastreamento de câmera + oclusão por pessoas
+- José escolheu tracking antes de efeitos.
+- Feito: Sources/Tracking (Homography, KLT, PlaneTracker, CameraSolver, MaskStore, VideoAnalyzer), CameraTrack no projeto, renderer com câmera rastreada e máscara no shader, aba Rastrear com superfície editável no preview.
+- Verificado (run 47975251838, build-8, simulador): 20/20 testes. Plano sintético com câmera girando e andando: 30/30 quadros, pior erro de canto 0,47 px, normal com erro 0,20°, rotação ≤ 0,06°, translação ≤ 0,002 (d=1). Oclusão no renderer: texto 11,4% visível sem pessoa, 0% com máscara cheia.
+- NÃO verificado: vídeo real (Vision no aparelho, critério ≥90% com pessoa passando), desempenho da análise no 15 Pro Max, deriva em clipes longos, rolling shutter, lente com estabilização.
+- Próximo: José testar com vídeo real; depois efeitos (glow/sombra/blur/motion blur).

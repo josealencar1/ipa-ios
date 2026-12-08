@@ -62,6 +62,6 @@ Status: ✅ feito (compila + teste automático) · 🟡 feito, só verificado po
 |---|---|
 | Glow, Sombra projetada, Desfoque, Desfoque de movimento | ⏳ próximo passo (pipeline offscreen por camada) |
 | Modos de mesclagem, máscaras, track matte | ⏳ F3 |
-| Oclusão atrás de pessoas (Roto automático) | ⏳ F2 |
-| Camera tracker 3D | ⏳ F2 |
+| Oclusão atrás de pessoas (Roto automático) | 🟡 Vision + cache + shader (testado com máscara sintética) |
+| Camera tracker 3D | 🟡 planar por superfície (testado com plano sintético); SfM completo ⏳ |
 | Export H.264/HEVC no tamanho/fps do original, com áudio | ✅ simulador |
