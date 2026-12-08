@@ -62,3 +62,10 @@ Formato: data · decisão · alternativas · motivo · status (vigente/provisór
 - Sombra e brilho saem da camada já desfocada; máscara de pessoas aplicada na composição (sombra e brilho também ficam atrás da pessoa).
 - Desfoque de movimento: N subquadros dentro do obturador (centrado, 180° padrão), média em RGBA16F. Inclui o movimento da câmera rastreada.
 - Ícone do app: minimalista, "T" branco extrudado em azul do sistema (#0A84FF) sobre quase preto (#0B0B0E). Gerado por script (Pillow), arte original; José pediu "minimalista e impactante" depois de recusar a 1ª versão (gradiente + grade).
+
+
+## Legendas (2026-12-08)
+- Desenho 2D por Core Graphics (contornos de glifo via CoreText) numa faixa do quadro, enviado como textura e composto por cima de tudo. Alternativa (malha 3D do texto) descartada: contorno, caixa e destaque por palavra ficam bem mais fáceis e nítidos em 2D.
+- Legendas guardadas como blocos com palavras e tempos (Project.captions, opcional p/ projetos antigos). Reorganizar com outro limite junta todas as palavras e divide de novo: correções no texto são mantidas.
+- Regra pt-BR padrão: conjunções (e, mas, ou, que…) começam o próximo bloco; artigos/preposições junto da próxima palavra é opcional (desligado) para bater com o exemplo do José.
+- Transcrição só no aparelho (requiresOnDeviceRecognition / SpeechTranscriber local). Sem servidor. Permissão NSSpeechRecognitionUsageDescription (não é entitlement pago).

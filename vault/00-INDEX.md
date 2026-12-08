@@ -20,5 +20,7 @@ Depois leia, nesta ordem: 08-LOG (última entrada) → 04-ROADMAP → 02-ARQUITE
 - build-6: editor estilo AE (timeline, keyframes, curvas, animadores, presets); 14 testes ok no simulador. Ver 09-MAPA.
 - build-8: Fase 2 escrita (rastreamento por superfície + oclusão por pessoas), 20 testes ok no simulador; falta validar com vídeo real.
 - build-12: efeitos por camada (brilho, sombra, desfoque, desfoque de movimento) + ícone minimalista; 22 testes ok.
-- Próximo: José testar efeitos e rastreamento no aparelho; depois copiar/colar keyframes, modos de mesclagem, luz e sombras 3D (F3).
+- build-16: interface nova + texto flutuante + rastreador com âncora; 24 testes ok.
+- build-17+: LEGENDAS (transcrição no aparelho, divisão por letras, 14 animações, faixa na timeline). Ver 08-LOG.
+- Próximo: José testar legendas e rastreamento no aparelho; superfície por toque; modo gravar com AR; modos de mesclagem.
 - Builds lidos com `gh run list` / `gh run view <id> --log-failed`.

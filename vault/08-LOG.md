@@ -34,3 +34,16 @@
 - Verificado (run 12, simulador): 22/22 testes. Quadro 320x180: caminho separado idêntico ao direto; brilho 2496→4214 px acesos; sombra vermelha deslocada 1198 px; desfoque 2024→1116 px claros; desfoque de movimento 472→6222 px parciais.
 - Corrigido no caminho: limite do teste de desfoque estava rígido demais (pedia queda de 50%, deu 45%).
 - NÃO verificado: aparência e desempenho no iPhone (preview com desfoque de movimento faz N renders por quadro), export 4K com efeitos.
+
+
+## 2026-12-08 · Copiar/colar keyframes, interface nova, rastreador e LEGENDAS
+- Copiar/recortar/colar keyframes (entre propriedades, camadas e animadores); CI 23/23.
+- Interface nova estilo editores de celular: cursor fixo no meio, miniaturas, barra de ferramentas por contexto, painéis em folha, botão Marcar, tutorial. Apagar camada visível (botão vermelho + toque longo).
+- Texto flutuante: rastrear câmera não exige mais superfície (quadro inteiro); superfície virou opcional.
+- Rastreador: refina contra quadro âncora (menos deriva) e aguenta até 8 quadros ruins. Verificado (build-16): 30/30 quadros, erro 0,45 px; com quadro cinza no meio segue 29/30, diferença no fim ≈ 0.
+- LEGENDAS (pedido do José: "legenda PERFEITA identica as do premiere… limite de letras… palavra inteira vai pro próximo… palavra por palavra… animações prontas… editáveis na timeline"):
+  - Transcrição no aparelho: iOS 26 SpeechAnalyzer/SpeechTranscriber (tempo por palavra); iOS 17–25 SFSpeechRecognizer offline em pedaços de ~20 s cortados no silêncio. Fallback: digitar o texto e o app espalha no trecho com voz.
+  - Divisão: limite de letras por linha, palavra nunca cortada, quebra em ponto/vírgula/pausa, conjunção começa o próximo bloco (exemplo do José com 12 letras dá exatamente "eu andei de | bicicleta | e cai na | escola."), 1 ou 2 linhas.
+  - 14 animações prontas (Surgir, Pop, Destaque, Karaokê, Caixa na palavra, Pop + destaque, Digitando, Subir, Uma por vez, Quicar, Zoom, Cair, Clássica, Deslizar frase) + 8 estilos; ajuste fino de tudo.
+  - Faixa laranja na timeline: tocar, arrastar, aparar, dividir, juntar, apagar; painel de correção com sincronia por palavra ("Começa aqui"); lista editável; exporta .srt; sai no vídeo exportado.
+- NÃO verificado no aparelho: qualidade da transcrição em pt-BR, nomes exatos da API do iOS 26 (só pelo compilador), desempenho do preview com legenda.
