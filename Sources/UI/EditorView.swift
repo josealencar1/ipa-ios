@@ -2,25 +2,26 @@ import SwiftUI
 import simd
 
 enum PanelTab: String, CaseIterable, Identifiable {
-    case layers, text, transform, look
+    case timeline, properties, text, animate
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .layers: return "Camadas"
+        case .timeline: return "Timeline"
+        case .properties: return "Propriedades"
         case .text: return "Texto"
-        case .transform: return "Posição"
-        case .look: return "Aparência"
+        case .animate: return "Animar"
         }
     }
 }
 
 struct EditorView: View {
     @StateObject private var model: EditorModel
-    @State private var tab: PanelTab = .text
+    @State private var tab: PanelTab = .timeline
+    @State private var tallPanel = false
     @State private var showExport = false
-    @State private var dragStart: Transform3D?
-    @State private var pinchStart: Transform3D?
-    @State private var rotateStart: Transform3D?
+    @State private var dragStart: SIMD3<Float>?
+    @State private var pinchStart: SIMD3<Float>?
+    @State private var rotateStart: SIMD3<Float>?
 
     init(project: Project) {
         _model = StateObject(wrappedValue: EditorModel(project: project))
@@ -31,42 +32,51 @@ struct EditorView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            GeometryReader { geo in
-                let fittedHeight = min(geo.size.height, geo.size.width / videoAspect)
-                PreviewView(model: model)
-                    .aspectRatio(videoAspect, contentMode: .fit)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .contentShape(Rectangle())
-                    .gesture(manipulation(previewHeight: fittedHeight))
-            }
-            .background(Color.black)
-
-            TransportBar(model: model, clock: model.clock)
-
-            VStack(spacing: 8) {
-                Picker("Painel", selection: $tab) {
-                    ForEach(PanelTab.allCases) { t in Text(t.label).tag(t) }
+        GeometryReader { outer in
+            VStack(spacing: 0) {
+                GeometryReader { geo in
+                    let fittedHeight = min(geo.size.height, geo.size.width / videoAspect)
+                    PreviewView(model: model)
+                        .aspectRatio(videoAspect, contentMode: .fit)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                        .gesture(manipulation(previewHeight: fittedHeight))
                 }
-                .pickerStyle(.segmented)
-                .padding(.horizontal)
+                .background(Color.black)
 
-                ScrollView {
-                    Group {
-                        switch tab {
-                        case .layers: LayersPanel(model: model)
-                        case .text: TextPanel(model: model)
-                        case .transform: TransformPanel(model: model)
-                        case .look: LookPanel(model: model)
+                TransportBar(model: model, clock: model.clock)
+
+                VStack(spacing: 6) {
+                    HStack(spacing: 8) {
+                        Picker("Painel", selection: $tab) {
+                            ForEach(PanelTab.allCases) { t in Text(t.label).tag(t) }
+                        }
+                        .pickerStyle(.segmented)
+                        Button { withAnimation(.easeInOut(duration: 0.2)) { tallPanel.toggle() } } label: {
+                            Image(systemName: tallPanel ? "chevron.down" : "chevron.up")
+                                .frame(width: 28, height: 28)
                         }
                     }
-                    .padding(.horizontal)
-                    .padding(.bottom, 12)
+                    .padding(.horizontal, 10)
+
+                    Group {
+                        switch tab {
+                        case .timeline:
+                            TimelinePanel(model: model)
+                        case .properties:
+                            ScrollView { PropertiesPanel(model: model).padding(.horizontal).padding(.bottom, 12) }
+                        case .text:
+                            ScrollView { TextPanel(model: model).padding(.horizontal).padding(.bottom, 12) }
+                        case .animate:
+                            ScrollView { AnimatePanel(model: model).padding(.horizontal).padding(.bottom, 12) }
+                        }
+                    }
+                    .frame(maxHeight: .infinity)
                 }
+                .padding(.top, 6)
+                .frame(height: tallPanel ? outer.size.height * 0.62 : max(300, outer.size.height * 0.42))
+                .background(.ultraThinMaterial)
             }
-            .padding(.top, 8)
-            .frame(height: 330)
-            .background(.ultraThinMaterial)
         }
         .navigationTitle(model.project.name)
         .navigationBarTitleDisplayMode(.inline)
@@ -95,43 +105,44 @@ struct EditorView: View {
     }
 
     // MARK: Gestos no viewport (1 dedo move, pinça escala, 2 dedos giram)
+    // Seguem a regra do AE: com cronômetro ligado, o gesto grava keyframe no tempo atual.
 
     private func manipulation(previewHeight: CGFloat) -> some Gesture {
         let drag = DragGesture(minimumDistance: 4)
             .onChanged { value in
                 guard let layer = model.selectedLayer else { return }
-                if dragStart == nil { dragStart = layer.transform }
+                let t = model.keyTime
+                if dragStart == nil { dragStart = layer.transform.position.value(at: t) }
                 guard let start = dragStart else { return }
                 let fov = model.project.camera.fovY(aspect: Float(videoAspect))
-                let depth = max(-start.position.z, 0.05)
+                let depth = max(-start.z, 0.05)
                 let perPoint = 2 * depth * tan(fov / 2) / Float(max(previewHeight, 1))
-                model.updateSelected("move") { l in
-                    l.transform.position.x = start.position.x + Float(value.translation.width) * perPoint
-                    l.transform.position.y = start.position.y - Float(value.translation.height) * perPoint
-                }
+                var p = start
+                p.x += Float(value.translation.width) * perPoint
+                p.y -= Float(value.translation.height) * perPoint
+                model.setValue(layer.id, \Layer.transform.position, p, key: "position")
             }
             .onEnded { _ in dragStart = nil }
 
         let pinch = MagnifyGesture()
             .onChanged { value in
                 guard let layer = model.selectedLayer else { return }
-                if pinchStart == nil { pinchStart = layer.transform }
+                if pinchStart == nil { pinchStart = layer.transform.scale.value(at: model.keyTime) }
                 guard let start = pinchStart else { return }
-                let f = Float(value.magnification)
-                model.updateSelected("scale") { l in
-                    l.transform.scale = simd_clamp(start.scale * f, SIMD3<Float>(repeating: 0.02), SIMD3<Float>(repeating: 50))
-                }
+                let s = simd_clamp(start * Float(value.magnification),
+                                   SIMD3<Float>(repeating: 1), SIMD3<Float>(repeating: 5000))
+                model.setValue(layer.id, \Layer.transform.scale, s, key: "scale")
             }
             .onEnded { _ in pinchStart = nil }
 
         let rotate = RotateGesture()
             .onChanged { value in
                 guard let layer = model.selectedLayer else { return }
-                if rotateStart == nil { rotateStart = layer.transform }
+                if rotateStart == nil { rotateStart = layer.transform.rotation.value(at: model.keyTime) }
                 guard let start = rotateStart else { return }
-                model.updateSelected("rotate") { l in
-                    l.transform.rotation.z = start.rotation.z - Float(value.rotation.degrees)
-                }
+                var r = start
+                r.z = start.z - Float(value.rotation.degrees)
+                model.setValue(layer.id, \Layer.transform.rotation, r, key: "rotation")
             }
             .onEnded { _ in rotateStart = nil }
 
@@ -144,20 +155,37 @@ struct TransportBar: View {
     @ObservedObject var clock: PlaybackClock
 
     var body: some View {
-        HStack(spacing: 12) {
+        VStack(spacing: 0) {
+            Slider(value: Binding(get: { clock.time }, set: { model.seek(to: model.snap($0)) }),
+                   in: 0...max(model.duration, 0.01))
+                .controlSize(.mini)
+                .padding(.horizontal)
+            controls
+        }
+    }
+
+    private var controls: some View {
+        HStack(spacing: 10) {
+            Button { model.stepFrame(-1) } label: { Image(systemName: "backward.frame.fill") }
             Button { model.togglePlay() } label: {
                 Image(systemName: clock.isPlaying ? "pause.fill" : "play.fill")
                     .font(.title3)
-                    .frame(width: 36, height: 36)
+                    .frame(width: 34, height: 34)
             }
-            Slider(value: Binding(get: { clock.time }, set: { model.seek(to: $0) }),
-                   in: 0...max(model.duration, 0.01))
+            Button { model.stepFrame(1) } label: { Image(systemName: "forward.frame.fill") }
+            Spacer()
             Text(Self.format(clock.time))
+                .font(.callout.monospacedDigit())
+            Text("q \(Int((clock.time * model.fps).rounded()))")
                 .font(.caption.monospacedDigit())
-                .frame(width: 54, alignment: .trailing)
+                .foregroundStyle(.secondary)
+            Spacer()
+            Button { model.jumpToKey(forward: false) } label: { Image(systemName: "arrowtriangle.left.fill") }
+            Button { model.jumpToKey(forward: true) } label: { Image(systemName: "arrowtriangle.right.fill") }
         }
+        .buttonStyle(.borderless)
         .padding(.horizontal)
-        .padding(.vertical, 6)
+        .padding(.vertical, 4)
     }
 
     static func format(_ t: Double) -> String {

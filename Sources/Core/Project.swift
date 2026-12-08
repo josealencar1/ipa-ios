@@ -45,50 +45,75 @@ enum TextAlign: String, Codable, CaseIterable, Identifiable {
 
 // MARK: - Camadas
 
+/// Propriedades que mudam a FORMA das letras (mudar refaz a malha, por isso não são animáveis).
+/// Para animar tamanho/espaçamento use Escala e os Animadores de texto, como no After Effects.
 struct TextStyle: Codable, Equatable {
     var string: String = "SEU TEXTO"
     var fontName: String = FontCatalog.defaultName
     /// Tamanho do "em" em unidades de cena (1 unidade ≈ 1 metro).
     var size: Float = 0.4
-    /// Profundidade da extrusão em unidades de cena.
-    var extrusion: Float = 0.06
     /// Espaçamento entre letras em milésimos do em (igual ao After Effects).
     var tracking: Float = 0
     var lineSpacing: Float = 1.0
     var alignment: TextAlign = .center
-    var color: RGBA = .white
     var material: SurfaceMaterial = .matte
 }
 
-struct Transform3D: Codable, Equatable {
-    var position = SIMD3<Float>(0, 0, -3)
+/// Transformação 3D animável (igual ao grupo "Transformar" do AE).
+struct LayerTransform: Codable, Equatable {
+    /// Ponto de ancoragem, no espaço local do texto.
+    var anchor = Track(SIMD3<Float>(0, 0, 0))
+    var position = Track(SIMD3<Float>(0, 0, -3))
     /// Graus em X, Y, Z.
-    var rotation = SIMD3<Float>(0, 0, 0)
-    var scale = SIMD3<Float>(1, 1, 1)
+    var rotation = Track(SIMD3<Float>(0, 0, 0))
+    /// Porcentagem, como no AE (100 = tamanho normal).
+    var scale = Track(SIMD3<Float>(100, 100, 100))
+    /// Porcentagem.
+    var opacity = Track(Float(100))
+    /// Expressão wiggle(freq, amp) aplicada na posição.
+    var wiggleAmount: Float = 0
+    var wiggleFrequency: Float = 2
+    var wiggleSeed: Int = 1
 
-    var matrix: float4x4 {
-        let s = simd_max(scale, SIMD3<Float>(repeating: 0.001))
-        return float4x4.translation(position) * float4x4.rotationDegrees(rotation) * float4x4.scaling(s)
+    func matrix(at t: Double) -> float4x4 {
+        var p = position.value(at: t)
+        if wiggleAmount > 0 {
+            p += Wiggle.noise(t * Double(wiggleFrequency), seed: wiggleSeed) * wiggleAmount
+        }
+        let s = simd_max(scale.value(at: t) / 100, SIMD3<Float>(repeating: 0.0001))
+        return float4x4.translation(p) * float4x4.rotationDegrees(rotation.value(at: t))
+            * float4x4.scaling(s) * float4x4.translation(-anchor.value(at: t))
     }
+}
+
+/// Aparência animável.
+struct LayerLook: Codable, Equatable {
+    var color = Track(RGBA.white)
+    /// Profundidade da extrusão em unidades de cena.
+    var extrusion = Track(Float(0.06))
 }
 
 struct Layer: Codable, Equatable, Identifiable {
     var id = UUID()
     var name = "Texto"
     var visible = true
-    var opacity: Float = 1
-    /// Segundos. endTime nil = até o fim do vídeo.
+    /// Ponto de entrada (segundos).
     var startTime: Double = 0
+    /// Ponto de saída. nil = até o fim do vídeo.
     var endTime: Double?
-    var transform = Transform3D()
+    var transform = LayerTransform()
     var text = TextStyle()
+    var look = LayerLook()
+    var animators: [TextAnimator] = []
 
     func isActive(at time: Double) -> Bool {
-        guard visible, opacity > 0.001 else { return false }
+        guard visible else { return false }
         if time + 0.0005 < startTime { return false }
         if let end = endTime, time > end + 0.0005 { return false }
         return true
     }
+
+    func outPoint(duration: Double) -> Double { endTime ?? max(duration, startTime) }
 }
 
 // MARK: - Vídeo e câmera
@@ -161,7 +186,7 @@ enum ProjectError: LocalizedError {
 }
 
 struct Project: Codable, Equatable, Identifiable {
-    static let currentSchema = 1
+    static let currentSchema = 2
 
     var schemaVersion: Int = Project.currentSchema
     var id = UUID()

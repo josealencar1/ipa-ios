@@ -30,12 +30,30 @@ final class GPUMesh {
     let vertexBuffer: MTLBuffer
     let indexBuffer: MTLBuffer
     let indexCount: Int
+    let glyphs: [GlyphInfo]
+    let charCount: Int
+    let wordCount: Int
+    let lineCount: Int
 
-    init(vertexBuffer: MTLBuffer, indexBuffer: MTLBuffer, indexCount: Int) {
+    init(vertexBuffer: MTLBuffer, indexBuffer: MTLBuffer, mesh: TextMesh) {
         self.vertexBuffer = vertexBuffer
         self.indexBuffer = indexBuffer
-        self.indexCount = indexCount
+        self.indexCount = mesh.indices.count
+        self.glyphs = mesh.glyphs
+        self.charCount = mesh.charCount
+        self.wordCount = mesh.wordCount
+        self.lineCount = mesh.lineCount
     }
+}
+
+/// Estado de uma letra depois de aplicar os animadores.
+private struct GlyphState {
+    var position = SIMD3<Float>(0, 0, 0)
+    var rotation = SIMD3<Float>(0, 0, 0)
+    var scale = SIMD3<Float>(1, 1, 1)
+    var opacity: Float = 1
+    var color: RGBA
+    var trackingAfter: Float = 0
 }
 
 /// Renderer Metal próprio: fundo de vídeo + camadas 3D, MSAA 4x.
@@ -114,18 +132,37 @@ final class Renderer {
 
     // MARK: Texturas de vídeo
 
-    /// Retorna a textura e o CVMetalTexture, que precisa ficar vivo até a GPU terminar.
-    func texture(from pixelBuffer: CVPixelBuffer) -> (MTLTexture, CVMetalTexture)? {
-        guard let cache = textureCache else { return nil }
+    /// Retorna a textura e o CVMetalTexture (que precisa ficar vivo até a GPU terminar).
+    /// Se o buffer não for compatível com Metal (sem IOSurface), copia pela CPU.
+    func texture(from pixelBuffer: CVPixelBuffer) -> (MTLTexture, CVMetalTexture?)? {
         let w = CVPixelBufferGetWidth(pixelBuffer)
         let h = CVPixelBufferGetHeight(pixelBuffer)
-        var cvTex: CVMetalTexture?
-        let status = CVMetalTextureCacheCreateTextureFromImage(
-            kCFAllocatorDefault, cache, pixelBuffer, nil, .bgra8Unorm, w, h, 0, &cvTex)
-        guard status == kCVReturnSuccess, let cv = cvTex, let tex = CVMetalTextureGetTexture(cv) else {
-            return nil
+        if let cache = textureCache {
+            var cvTex: CVMetalTexture?
+            let status = CVMetalTextureCacheCreateTextureFromImage(
+                kCFAllocatorDefault, cache, pixelBuffer, nil, .bgra8Unorm, w, h, 0, &cvTex)
+            if status == kCVReturnSuccess, let cv = cvTex, let tex = CVMetalTextureGetTexture(cv) {
+                return (tex, cv)
+            }
         }
-        return (tex, cv)
+        guard let tex = cpuTexture(from: pixelBuffer) else { return nil }
+        return (tex, nil)
+    }
+
+    private func cpuTexture(from pb: CVPixelBuffer) -> MTLTexture? {
+        guard CVPixelBufferGetPixelFormatType(pb) == kCVPixelFormatType_32BGRA else { return nil }
+        CVPixelBufferLockBaseAddress(pb, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(pb, .readOnly) }
+        let w = CVPixelBufferGetWidth(pb)
+        let h = CVPixelBufferGetHeight(pb)
+        guard let base = CVPixelBufferGetBaseAddress(pb) else { return nil }
+        let desc = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: w, height: h, mipmapped: false)
+        desc.usage = .shaderRead
+        desc.storageMode = .shared
+        guard let tex = device.makeTexture(descriptor: desc) else { return nil }
+        tex.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0,
+                    withBytes: base, bytesPerRow: CVPixelBufferGetBytesPerRow(pb))
+        return tex
     }
 
     func flushTextureCache() {
@@ -172,7 +209,7 @@ final class Renderer {
         }
         guard let vertexBuffer = vb, let indexBuffer = ib else { return nil }
         if meshes.count > 48 { meshes.removeAll() }
-        let gpu = GPUMesh(vertexBuffer: vertexBuffer, indexBuffer: indexBuffer, indexCount: mesh.indices.count)
+        let gpu = GPUMesh(vertexBuffer: vertexBuffer, indexBuffer: indexBuffer, mesh: mesh)
         meshes[key] = gpu
         return gpu
     }
@@ -220,23 +257,104 @@ final class Renderer {
         enc.setDepthStencilState(meshDepthState)
         enc.setCullMode(.none)
 
-        for layer in frame.project.layers where layer.isActive(at: frame.time) {
+        let t = frame.time
+        for layer in frame.project.layers where layer.isActive(at: t) {
+            let layerOpacity = layer.transform.opacity.value(at: t) / 100
+            if layerOpacity <= 0.001 { continue }
             guard let mesh = gpuMesh(for: layer.text) else { continue }
-            let model = layer.transform.matrix
-            var u = MeshUniforms(
-                mvp: projection * view * model,
-                model: model,
-                normalMatrix: model.inverse.transpose,
-                color: layer.text.color.simd,
-                params: layer.text.material.shaderParams(opacity: layer.opacity),
-                lightDir: SIMD4<Float>(Renderer.lightDirection, 0),
-                cameraPos: SIMD4<Float>(0, 0, 0, 1)
-            )
+            let layerMatrix = layer.transform.matrix(at: t)
+            let extrusion = max(layer.look.extrusion.value(at: t), 0.0005)
+            let depthScale = float4x4.scaling(SIMD3<Float>(1, 1, extrusion))
+            let baseColor = layer.look.color.value(at: t)
             enc.setVertexBuffer(mesh.vertexBuffer, offset: 0, index: 0)
-            enc.setVertexBytes(&u, length: MemoryLayout<MeshUniforms>.stride, index: 1)
-            enc.setFragmentBytes(&u, length: MemoryLayout<MeshUniforms>.stride, index: 1)
-            enc.drawIndexedPrimitives(type: .triangle, indexCount: mesh.indexCount, indexType: .uint32,
-                                      indexBuffer: mesh.indexBuffer, indexBufferOffset: 0)
+
+            func draw(model: float4x4, color: RGBA, opacity: Float, indexStart: Int, indexCount: Int) {
+                var u = MeshUniforms(
+                    mvp: projection * view * model,
+                    model: model,
+                    normalMatrix: model.inverse.transpose,
+                    color: color.simd,
+                    params: layer.text.material.shaderParams(opacity: opacity),
+                    lightDir: SIMD4<Float>(Renderer.lightDirection, 0),
+                    cameraPos: SIMD4<Float>(0, 0, 0, 1)
+                )
+                enc.setVertexBytes(&u, length: MemoryLayout<MeshUniforms>.stride, index: 1)
+                enc.setFragmentBytes(&u, length: MemoryLayout<MeshUniforms>.stride, index: 1)
+                enc.drawIndexedPrimitives(type: .triangle, indexCount: indexCount, indexType: .uint32,
+                                          indexBuffer: mesh.indexBuffer,
+                                          indexBufferOffset: indexStart * MemoryLayout<UInt32>.stride)
+            }
+
+            let animators = layer.animators.filter { $0.enabled }
+            if animators.isEmpty || mesh.glyphs.isEmpty {
+                draw(model: layerMatrix * depthScale, color: baseColor, opacity: layerOpacity,
+                     indexStart: 0, indexCount: mesh.indexCount)
+                continue
+            }
+
+            // Animadores: calcula o estado de cada letra
+            var states: [GlyphState] = []
+            states.reserveCapacity(mesh.glyphs.count)
+            for g in mesh.glyphs {
+                var st = GlyphState(color: baseColor)
+                for a in animators {
+                    let index: Int
+                    let count: Int
+                    switch a.unit {
+                    case .characters: index = g.charIndex; count = mesh.charCount
+                    case .words: index = g.wordIndex; count = mesh.wordCount
+                    case .lines: index = g.lineIndex; count = mesh.lineCount
+                    }
+                    let w = a.weight(index: index, count: count, at: t)
+                    if w <= 0 { continue }
+                    st.position += a.position.value(at: t) * w
+                    st.rotation += a.rotation.value(at: t) * w
+                    let s = a.scale.value(at: t) / 100
+                    st.scale *= SIMD3<Float>(repeating: 1) + (s - SIMD3<Float>(repeating: 1)) * w
+                    let o = a.opacity.value(at: t) / 100
+                    st.opacity *= 1 + (o - 1) * w
+                    if a.useFillColor { st.color = RGBA.mix(st.color, a.fillColor.value(at: t), w) }
+                    st.trackingAfter += a.tracking.value(at: t) / 1000 * layer.text.size * w
+                }
+                states.append(st)
+            }
+
+            // Espaçamento acumulado por linha, mantendo o alinhamento
+            var shifts = [Float](repeating: 0, count: mesh.glyphs.count)
+            var lineStart = 0
+            while lineStart < mesh.glyphs.count {
+                let line = mesh.glyphs[lineStart].lineIndex
+                var lineEnd = lineStart
+                while lineEnd < mesh.glyphs.count && mesh.glyphs[lineEnd].lineIndex == line { lineEnd += 1 }
+                var acc: Float = 0
+                for i in lineStart..<lineEnd {
+                    shifts[i] = acc
+                    acc += states[i].trackingAfter
+                }
+                let total = acc - (lineEnd > lineStart ? states[lineEnd - 1].trackingAfter : 0)
+                let correction: Float
+                switch layer.text.alignment {
+                case .left: correction = 0
+                case .center: correction = -total / 2
+                case .right: correction = -total
+                }
+                for i in lineStart..<lineEnd { shifts[i] += correction }
+                lineStart = lineEnd
+            }
+
+            for (i, g) in mesh.glyphs.enumerated() {
+                let st = states[i]
+                let opacity = layerOpacity * st.opacity
+                if opacity <= 0.001 { continue }
+                if abs(st.scale.x) < 1e-5 || abs(st.scale.y) < 1e-5 { continue }
+                let c = SIMD3<Float>(g.center.x, g.center.y, 0)
+                let local = float4x4.translation(c + st.position + SIMD3<Float>(shifts[i], 0, 0))
+                    * float4x4.rotationDegrees(st.rotation)
+                    * float4x4.scaling(st.scale)
+                    * float4x4.translation(-c)
+                draw(model: layerMatrix * local * depthScale, color: st.color, opacity: opacity,
+                     indexStart: g.indexStart, indexCount: g.indexCount)
+            }
         }
         enc.endEncoding()
     }
@@ -244,7 +362,7 @@ final class Renderer {
     /// Render síncrono para export: desenha o quadro inteiro dentro de `output`.
     func renderOffline(background: CVPixelBuffer?, output: CVPixelBuffer, frame: FrameDescription) -> Bool {
         guard let out = texture(from: output), let cb = queue.makeCommandBuffer() else { return false }
-        var bg: (MTLTexture, CVMetalTexture)?
+        var bg: (MTLTexture, CVMetalTexture?)?
         if let background = background { bg = texture(from: background) }
         encode(cb, target: out.0, background: bg?.0, frame: frame)
         cb.commit()

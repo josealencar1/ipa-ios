@@ -42,7 +42,7 @@ final class PreviewCoordinator: NSObject, MTKViewDelegate {
         guard let renderer = renderer,
               let drawable = view.currentDrawable,
               let commandBuffer = renderer.queue.makeCommandBuffer() else { return }
-        var background: (MTLTexture, CVMetalTexture)?
+        var background: (MTLTexture, CVMetalTexture?)?
         if let pb = model.playback?.currentPixelBuffer() {
             background = renderer.texture(from: pb)
         }

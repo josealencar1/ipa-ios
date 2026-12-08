@@ -17,9 +17,9 @@ final class ExportTests: XCTestCase {
         var layer = Layer()
         layer.text.string = "IIII"
         layer.text.material = .neon
-        layer.text.color = .white
+        layer.look.color.base = .white
         layer.text.size = 1.0
-        layer.transform.position = SIMD3<Float>(0, 0, -2)
+        layer.transform.position.base = SIMD3<Float>(0, 0, -2)
         project.layers = [layer]
 
         let url = try await VideoExporter().export(project: project, sourceURL: source, outputURL: output,

@@ -3,10 +3,26 @@ import CoreText
 import CoreGraphics
 import simd
 
+/// Uma letra dentro da malha (para animadores por letra/palavra/linha).
+struct GlyphInfo: Equatable {
+    var indexStart: Int
+    var indexCount: Int
+    /// Centro da letra no espaço local (já centralizado).
+    var center: SIMD2<Float>
+    var charIndex: Int
+    var wordIndex: Int
+    var lineIndex: Int
+}
+
 /// Malha final de um texto: vértices intercalados (px py pz nx ny nz) + índices.
+/// Profundidade unitária (z de -0,5 a 0,5): a extrusão real é uma escala em Z (animável).
 struct TextMesh {
     var vertices: [Float] = []
     var indices: [UInt32] = []
+    var glyphs: [GlyphInfo] = []
+    var charCount = 0
+    var wordCount = 0
+    var lineCount = 0
     var boundsMin = SIMD3<Float>(repeating: 0)
     var boundsMax = SIMD3<Float>(repeating: 0)
 
@@ -19,7 +35,6 @@ struct TextGeometryKey: Hashable {
     var string: String
     var fontName: String
     var size: Float
-    var extrusion: Float
     var tracking: Float
     var lineSpacing: Float
     var alignment: TextAlign
@@ -28,7 +43,6 @@ struct TextGeometryKey: Hashable {
         string = s.string
         fontName = s.fontName
         size = s.size
-        extrusion = s.extrusion
         tracking = s.tracking
         lineSpacing = s.lineSpacing
         alignment = s.alignment
@@ -158,7 +172,7 @@ enum TextMeshBuilder {
     static func build(_ style: TextStyle) -> TextMesh {
         let baseFont = FontCatalog.font(named: style.fontName, size: layoutFontSize)
         let scale = style.size / Float(layoutFontSize)
-        let depth = max(style.extrusion, 0.0005)
+        let depth: Float = 1
         let kern = CGFloat(style.tracking) / 1000 * layoutFontSize
 
         let attrs: [NSAttributedString.Key: Any] = [
@@ -176,8 +190,14 @@ enum TextMeshBuilder {
         let lines = normalized.components(separatedBy: "\n")
 
         var mesh = TextMesh()
+        var charCounter = 0
+        var wordCounter = 0
+        var lineCounter = 0
         for (lineIndex, lineText) in lines.enumerated() {
             if lineText.isEmpty { continue }
+            let nsLine = lineText as NSString
+            var lineHasGlyph = false
+            var inWord = false
             let attributed = NSAttributedString(string: lineText, attributes: attrs)
             let line = CTLineCreateWithAttributedString(attributed)
             let width = CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil))
@@ -195,16 +215,40 @@ enum TextMeshBuilder {
                 if count <= 0 { continue }
                 var glyphs = [CGGlyph](repeating: 0, count: count)
                 var positions = [CGPoint](repeating: .zero, count: count)
+                var stringIndices = [CFIndex](repeating: 0, count: count)
                 CTRunGetGlyphs(run, CFRange(location: 0, length: 0), &glyphs)
                 CTRunGetPositions(run, CFRange(location: 0, length: 0), &positions)
+                CTRunGetStringIndices(run, CFRange(location: 0, length: 0), &stringIndices)
                 for i in 0..<count {
+                    let si = stringIndices[i]
+                    var isSpace = false
+                    if si >= 0 && si < nsLine.length {
+                        let ch = nsLine.character(at: si)
+                        isSpace = ch == 32 || ch == 9 || ch == 160 || ch == 0x3000
+                    }
+                    if isSpace {
+                        if inWord { inWord = false; wordCounter += 1 }
+                        continue
+                    }
                     let geo = glyphGeometry(font: font, glyph: glyphs[i])
                     if geo.triangles.isEmpty { continue }
+                    inWord = true
+                    lineHasGlyph = true
                     let offset = SIMD2<Float>(Float(x0 + positions[i].x), Float(baseline + positions[i].y))
-                    appendGlyph(geo, offset: offset, scale: scale, depth: depth, to: &mesh)
+                    let start = mesh.indices.count
+                    let center = appendGlyph(geo, offset: offset, scale: scale, depth: depth, to: &mesh)
+                    mesh.glyphs.append(GlyphInfo(indexStart: start, indexCount: mesh.indices.count - start,
+                                                 center: center, charIndex: charCounter,
+                                                 wordIndex: wordCounter, lineIndex: lineCounter))
+                    charCounter += 1
                 }
             }
+            if inWord { wordCounter += 1 }
+            if lineHasGlyph { lineCounter += 1 }
         }
+        mesh.charCount = charCounter
+        mesh.wordCount = wordCounter
+        mesh.lineCount = lineCounter
         centerXY(&mesh)
         return mesh
     }
@@ -215,8 +259,10 @@ enum TextMeshBuilder {
         return (value as! CTFont)
     }
 
+    /// Adiciona a letra e devolve o centro dela (espaço local, antes de centralizar o bloco).
+    @discardableResult
     private static func appendGlyph(_ g: GlyphGeometry, offset: SIMD2<Float>, scale: Float,
-                                    depth: Float, to mesh: inout TextMesh) {
+                                    depth: Float, to mesh: inout TextMesh) -> SIMD2<Float> {
         let zFront = depth / 2
         let zBack = -depth / 2
 
@@ -274,6 +320,14 @@ enum TextMeshBuilder {
                 mesh.indices.append(i0); mesh.indices.append(i3); mesh.indices.append(i2)
             }
         }
+
+        var mn = SIMD2<Float>(repeating: .greatestFiniteMagnitude)
+        var mx = SIMD2<Float>(repeating: -.greatestFiniteMagnitude)
+        for p in g.triangles {
+            mn = simd_min(mn, p)
+            mx = simd_max(mx, p)
+        }
+        return ((mn + mx) / 2 + offset) * scale
     }
 
     private static func smooth(_ neighbor: SIMD2<Float>, _ own: SIMD2<Float>) -> SIMD2<Float> {
@@ -304,6 +358,9 @@ enum TextMeshBuilder {
             mesh.vertices[i] -= cx
             mesh.vertices[i + 1] -= cy
             i += 6
+        }
+        for g in mesh.glyphs.indices {
+            mesh.glyphs[g].center -= SIMD2<Float>(cx, cy)
         }
         mesh.boundsMin = SIMD3<Float>(mn.x - cx, mn.y - cy, mn.z)
         mesh.boundsMax = SIMD3<Float>(mx.x - cx, mx.y - cy, mx.z)

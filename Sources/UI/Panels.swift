@@ -14,11 +14,13 @@ struct ValueSlider: View {
         HStack(spacing: 8) {
             Text(title)
                 .font(.caption)
-                .frame(width: 92, alignment: .leading)
-            Slider(value: $value, in: range)
+                .frame(width: 84, alignment: .leading)
+            Slider(value: Binding(get: { min(max(value, range.lowerBound), range.upperBound) },
+                                  set: { value = $0 }),
+                   in: range)
             Text(String(format: format, value))
                 .font(.caption.monospacedDigit())
-                .frame(width: 52, alignment: .trailing)
+                .frame(width: 56, alignment: .trailing)
         }
     }
 }
@@ -34,11 +36,18 @@ extension RGBA {
         func c(_ v: CGFloat) -> Float { Float(min(max(v, 0), 1)) }
         self.init(r: c(r), g: c(g), b: c(b), a: c(a))
     }
+
+    static let swatches: [RGBA] = [
+        RGBA(r: 1, g: 1, b: 1, a: 1), RGBA(r: 0.05, g: 0.05, b: 0.05, a: 1),
+        RGBA(r: 1, g: 0.84, b: 0.2, a: 1), RGBA(r: 1, g: 0.45, b: 0.1, a: 1),
+        RGBA(r: 0.95, g: 0.15, b: 0.2, a: 1), RGBA(r: 1, g: 0.3, b: 0.7, a: 1),
+        RGBA(r: 0.2, g: 0.85, b: 1, a: 1), RGBA(r: 0.3, g: 1, b: 0.4, a: 1),
+    ]
 }
 
-private struct NoSelection: View {
+struct NoSelection: View {
     var body: some View {
-        Text("Selecione uma camada em Camadas.")
+        Text("Selecione uma camada na Timeline.")
             .font(.footnote)
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity)
@@ -46,53 +55,158 @@ private struct NoSelection: View {
     }
 }
 
-// MARK: - Camadas
+struct SectionTitle: View {
+    let text: String
+    var body: some View {
+        Text(text)
+            .font(.caption.weight(.bold))
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 8)
+    }
+}
 
-struct LayersPanel: View {
+// MARK: - Linha de propriedade animável (cronômetro, keyframe, valor no tempo atual)
+
+struct PropRow: View {
     @ObservedObject var model: EditorModel
+    @ObservedObject var clock: PlaybackClock
+    let layerID: UUID
+    let desc: PropDescriptor
+    @State private var linked = true
 
     var body: some View {
-        VStack(spacing: 8) {
-            HStack {
-                Button { model.addTextLayer() } label: { Label("Texto", systemImage: "plus") }
-                    .buttonStyle(.borderedProminent)
-                Spacer()
-                Button { model.duplicateSelected() } label: { Image(systemName: "plus.square.on.square") }
-                    .disabled(model.selectedLayer == nil)
-                Button(role: .destructive) { model.deleteSelected() } label: { Image(systemName: "trash") }
-                    .disabled(model.selectedLayer == nil)
-            }
-            .buttonStyle(.bordered)
-
-            ForEach(Array(model.project.layers.reversed())) { layer in
-                HStack {
-                    Image(systemName: "textformat")
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(layer.name).font(.subheadline.weight(.semibold))
-                        Text(layer.text.string.replacingOccurrences(of: "\n", with: " "))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+        if let layer = model.layer(layerID) {
+            let t = model.snap(clock.time)
+            let track = desc.track(in: layer)
+            let keyHere = model.hasKey(layer, desc, at: t)
+            VStack(spacing: 4) {
+                HStack(spacing: 6) {
+                    Button { model.toggleStopwatch(layerID, desc.id) } label: {
+                        Image(systemName: track.isAnimated ? "stopwatch.fill" : "stopwatch")
+                            .foregroundStyle(track.isAnimated ? Color.accentColor : Color.secondary)
+                    }
+                    Text(desc.label).font(.subheadline.weight(.semibold))
+                    if isScale {
+                        Button { linked.toggle() } label: {
+                            Image(systemName: linked ? "link" : "link.badge.plus")
+                                .font(.caption)
+                        }
                     }
                     Spacer()
-                    Button { model.toggleVisibility(layer.id) } label: {
-                        Image(systemName: layer.visible ? "eye" : "eye.slash")
+                    if track.isAnimated {
+                        Button { model.jumpToKey(forward: false, layerID: layerID, propID: desc.id) } label: {
+                            Image(systemName: "chevron.left")
+                        }
+                        Button { model.toggleKey(layerID, desc.id) } label: {
+                            Image(systemName: keyHere ? "diamond.fill" : "diamond")
+                                .foregroundStyle(keyHere ? Color.yellow : Color.primary)
+                        }
+                        Button { model.jumpToKey(forward: true, layerID: layerID, propID: desc.id) } label: {
+                            Image(systemName: "chevron.right")
+                        }
                     }
-                    .buttonStyle(.borderless)
                 }
-                .padding(10)
-                .background(
-                    RoundedRectangle(cornerRadius: 10)
-                        .fill(layer.id == model.selectedLayerID ? Color.accentColor.opacity(0.3) : Color.white.opacity(0.06))
-                )
-                .contentShape(Rectangle())
-                .onTapGesture { model.selectedLayerID = layer.id }
+                .buttonStyle(.borderless)
+                editor(layer: layer, t: t)
+            }
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.05)))
+        }
+    }
+
+    private var isScale: Bool { desc.id.hasSuffix("scale") }
+
+    @ViewBuilder
+    private func editor(layer: Layer, t: Double) -> some View {
+        switch desc.access {
+        case .float(let kp, let range, let fmt):
+            ValueSlider(title: "", value: Binding(
+                get: { layer[keyPath: kp].value(at: t) },
+                set: { model.setValue(layerID, kp, $0, key: desc.id) }
+            ), range: range, format: fmt)
+        case .vec3(let kp, let range, let fmt):
+            let v = layer[keyPath: kp].value(at: t)
+            let axes = ["X", "Y", "Z"]
+            ForEach(0..<3, id: \.self) { i in
+                ValueSlider(title: axes[i], value: Binding(
+                    get: { v[i] },
+                    set: { nv in
+                        var out = v
+                        if isScale && linked {
+                            let ratio = v[i] != 0 ? nv / v[i] : 1
+                            out = v[i] != 0 ? v * ratio : SIMD3<Float>(repeating: nv)
+                        } else {
+                            out[i] = nv
+                        }
+                        model.setValue(layerID, kp, out, key: desc.id)
+                    }
+                ), range: range, format: fmt)
+            }
+        case .color(let kp):
+            let c = layer[keyPath: kp].value(at: t)
+            HStack(spacing: 8) {
+                ForEach(0..<RGBA.swatches.count, id: \.self) { i in
+                    Circle()
+                        .fill(RGBA.swatches[i].color)
+                        .frame(width: 24, height: 24)
+                        .overlay(Circle().stroke(Color.white.opacity(0.5), lineWidth: 1))
+                        .onTapGesture { model.setValue(layerID, kp, RGBA.swatches[i], key: desc.id + "-sw") }
+                }
+                ColorPicker("", selection: Binding(
+                    get: { c.color },
+                    set: { model.setValue(layerID, kp, RGBA($0), key: desc.id) }
+                ), supportsOpacity: false)
+                .labelsHidden()
             }
         }
     }
 }
 
-// MARK: - Texto
+// MARK: - Propriedades (Transformar + Aparência + wiggle)
+
+struct PropertiesPanel: View {
+    @ObservedObject var model: EditorModel
+
+    var body: some View {
+        if let layer = model.selectedLayer {
+            VStack(spacing: 8) {
+                Text("Cronômetro ligado = mudar o valor grava keyframe no tempo atual (igual ao After Effects). Arraste no vídeo para mover, pinça para escalar, gire com 2 dedos.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                let descs = PropertyRegistry.descriptors(for: layer).filter { $0.group == "Transformar" || $0.group == "Aparência" }
+                ForEach(descs) { d in
+                    PropRow(model: model, clock: model.clock, layerID: layer.id, desc: d)
+                }
+                HStack {
+                    Button("Centralizar") {
+                        let p = layer.transform.position.value(at: model.keyTime)
+                        model.setValue(layer.id, \Layer.transform.position, SIMD3<Float>(0, 0, p.z), key: "center")
+                    }
+                    Button("Zerar giro") {
+                        model.setValue(layer.id, \Layer.transform.rotation, SIMD3<Float>(repeating: 0), key: "resetRot")
+                    }
+                    Button("Escala 100%") {
+                        model.setValue(layer.id, \Layer.transform.scale, SIMD3<Float>(repeating: 100), key: "resetScale")
+                    }
+                }
+                .buttonStyle(.bordered)
+                .font(.caption)
+
+                SectionTitle(text: "TREMER (wiggle)")
+                ValueSlider(title: "Intensidade", value: model.binding(\.transform.wiggleAmount, default: 0, key: "wiggleA"), range: 0...0.5, format: "%.3f")
+                ValueSlider(title: "Frequência", value: model.binding(\.transform.wiggleFrequency, default: 2, key: "wiggleF"), range: 0.1...12, format: "%.1f/s")
+                Stepper("Semente \(layer.transform.wiggleSeed)", value: model.binding(\.transform.wiggleSeed, default: 1, key: "wiggleS"), in: 1...999)
+                    .font(.caption)
+            }
+        } else {
+            NoSelection()
+        }
+    }
+}
+
+// MARK: - Texto (forma das letras, material, tempo na tela)
 
 struct TextPanel: View {
     @ObservedObject var model: EditorModel
@@ -100,6 +214,9 @@ struct TextPanel: View {
     var body: some View {
         if let layer = model.selectedLayer {
             VStack(spacing: 10) {
+                TextField("Nome da camada", text: model.binding(\.name, default: "", key: "name"))
+                    .textFieldStyle(.roundedBorder)
+                    .font(.caption)
                 TextField("Digite o texto", text: model.binding(\.text.string, default: "", key: "string"), axis: .vertical)
                     .lineLimit(1...4)
                     .textFieldStyle(.roundedBorder)
@@ -123,69 +240,20 @@ struct TextPanel: View {
                 }
 
                 ValueSlider(title: "Tamanho", value: model.binding(\.text.size, default: 0.4, key: "size"), range: 0.05...3)
-                ValueSlider(title: "Profundidade", value: model.binding(\.text.extrusion, default: 0.06, key: "extrusion"), range: 0.001...1, format: "%.3f")
                 ValueSlider(title: "Entre letras", value: model.binding(\.text.tracking, default: 0, key: "tracking"), range: -200...800, format: "%.0f")
                 ValueSlider(title: "Entre linhas", value: model.binding(\.text.lineSpacing, default: 1, key: "lineSpacing"), range: 0.5...3)
-            }
-        } else {
-            NoSelection()
-        }
-    }
-}
 
-// MARK: - Posição (transformação 3D completa)
-
-struct TransformPanel: View {
-    @ObservedObject var model: EditorModel
-
-    var body: some View {
-        if model.selectedLayer != nil {
-            VStack(spacing: 8) {
-                Text("Arraste no vídeo para mover, pinça para escalar, gire com 2 dedos.")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Group {
-                    ValueSlider(title: "Posição X", value: model.binding(\.transform.position.x, default: 0, key: "px"), range: -10...10)
-                    ValueSlider(title: "Posição Y", value: model.binding(\.transform.position.y, default: 0, key: "py"), range: -10...10)
-                    ValueSlider(title: "Distância", value: distance, range: 0.2...50)
+                SectionTitle(text: "MATERIAL")
+                Picker("Material", selection: model.binding(\.text.material, default: .matte, key: "material")) {
+                    ForEach(SurfaceMaterial.allCases) { m in Text(m.label).tag(m) }
                 }
-                Group {
-                    ValueSlider(title: "Giro X", value: model.binding(\.transform.rotation.x, default: 0, key: "rx"), range: -180...180, format: "%.0f°")
-                    ValueSlider(title: "Giro Y", value: model.binding(\.transform.rotation.y, default: 0, key: "ry"), range: -180...180, format: "%.0f°")
-                    ValueSlider(title: "Giro Z", value: model.binding(\.transform.rotation.z, default: 0, key: "rz"), range: -180...180, format: "%.0f°")
-                }
-                ValueSlider(title: "Escala", value: uniformScale, range: 0.05...10)
-                HStack {
-                    Button("Zerar giro") { model.updateSelected("resetRot") { $0.transform.rotation = .zero } }
-                    Button("Escala 100%") { model.updateSelected("resetScale") { $0.transform.scale = SIMD3<Float>(repeating: 1) } }
-                    Button("Centralizar") {
-                        model.updateSelected("center") { $0.transform.position.x = 0; $0.transform.position.y = 0 }
-                    }
-                }
-                .buttonStyle(.bordered)
-                .font(.caption)
+                .pickerStyle(.segmented)
 
                 TimingSection(model: model)
             }
         } else {
             NoSelection()
         }
-    }
-
-    /// Distância até a câmera (positiva para o usuário; Z negativo internamente).
-    private var distance: Binding<Float> {
-        Binding(
-            get: { -(model.selectedLayer?.transform.position.z ?? -3) },
-            set: { v in model.updateSelected("pz") { $0.transform.position.z = -v } }
-        )
-    }
-
-    private var uniformScale: Binding<Float> {
-        Binding(
-            get: { model.selectedLayer?.transform.scale.x ?? 1 },
-            set: { v in model.updateSelected("scale") { $0.transform.scale = SIMD3<Float>(repeating: v) } }
-        )
     }
 }
 
@@ -195,64 +263,160 @@ struct TimingSection: View {
     var body: some View {
         let duration = Float(max(model.duration, 0.01))
         VStack(spacing: 6) {
-            Text("Tempo na tela")
-                .font(.caption.weight(.semibold))
-                .frame(maxWidth: .infinity, alignment: .leading)
+            SectionTitle(text: "TEMPO NA TELA (entrada / saída)")
             ValueSlider(title: "Entra em", value: Binding(
                 get: { Float(model.selectedLayer?.startTime ?? 0) },
-                set: { v in model.updateSelected("start") { $0.startTime = Double(v) } }
-            ), range: 0...duration, format: "%.1fs")
+                set: { v in if let l = model.selectedLayer { model.trimIn(l, to: Double(v)) } }
+            ), range: 0...duration, format: "%.2fs")
             ValueSlider(title: "Sai em", value: Binding(
-                get: { Float(model.selectedLayer?.endTime ?? Double(duration)) },
-                set: { v in
-                    model.updateSelected("end") { l in
-                        l.endTime = v >= duration - 0.01 ? nil : Double(v)
-                    }
-                }
-            ), range: 0...duration, format: "%.1fs")
+                get: { Float(model.selectedLayer?.outPoint(duration: model.duration) ?? Double(duration)) },
+                set: { v in if let l = model.selectedLayer { model.trimOut(l, to: Double(v)) } }
+            ), range: 0...duration, format: "%.2fs")
+            HStack {
+                Button("Entrada no cursor") { model.setInPointToPlayhead() }
+                Button("Saída no cursor") { model.setOutPointToPlayhead() }
+            }
+            .buttonStyle(.bordered)
+            .font(.caption)
         }
-        .padding(.top, 6)
     }
 }
 
-// MARK: - Aparência
+// MARK: - Animar (presets de entrada/saída/ênfase + animadores de texto)
 
-struct LookPanel: View {
+struct AnimatePanel: View {
     @ObservedObject var model: EditorModel
-    private let swatches: [RGBA] = [
-        RGBA(r: 1, g: 1, b: 1, a: 1), RGBA(r: 0.05, g: 0.05, b: 0.05, a: 1),
-        RGBA(r: 1, g: 0.84, b: 0.2, a: 1), RGBA(r: 1, g: 0.45, b: 0.1, a: 1),
-        RGBA(r: 0.95, g: 0.15, b: 0.2, a: 1), RGBA(r: 1, g: 0.3, b: 0.7, a: 1),
-        RGBA(r: 0.2, g: 0.85, b: 1, a: 1), RGBA(r: 0.3, g: 1, b: 0.4, a: 1),
-    ]
+    @State private var presetDuration: Float = 0.8
 
     var body: some View {
-        if model.selectedLayer != nil {
-            VStack(spacing: 12) {
-                Picker("Material", selection: model.binding(\.text.material, default: .matte, key: "material")) {
-                    ForEach(SurfaceMaterial.allCases) { m in Text(m.label).tag(m) }
-                }
-                .pickerStyle(.segmented)
+        if let layer = model.selectedLayer {
+            VStack(spacing: 8) {
+                SectionTitle(text: "PRESETS (viram keyframes editáveis na Timeline)")
+                ValueSlider(title: "Duração", value: $presetDuration, range: 0.1...4, format: "%.1fs")
+                presetGrid(.entrance, title: "Entrada (começa na entrada da camada)")
+                presetGrid(.exit, title: "Saída (termina na saída da camada)")
+                presetGrid(.emphasis, title: "Ênfase (começa no cursor)")
 
-                HStack(spacing: 10) {
-                    ForEach(0..<swatches.count, id: \.self) { i in
-                        Circle()
-                            .fill(swatches[i].color)
-                            .frame(width: 26, height: 26)
-                            .overlay(Circle().stroke(Color.white.opacity(0.5), lineWidth: 1))
-                            .onTapGesture { model.updateSelected("color") { $0.text.color = swatches[i] } }
+                SectionTitle(text: "ANIMADORES DE TEXTO")
+                Menu {
+                    ForEach(AnimatorTemplate.allCases) { t in
+                        Button(t.label) { model.addAnimator(t) }
                     }
-                    ColorPicker("", selection: Binding(
-                        get: { model.selectedLayer?.text.color.color ?? .white },
-                        set: { c in model.updateSelected("color") { $0.text.color = RGBA(c) } }
-                    ), supportsOpacity: false)
-                    .labelsHidden()
+                } label: {
+                    Label("Adicionar animador", systemImage: "plus.circle.fill")
+                        .frame(maxWidth: .infinity)
                 }
+                .buttonStyle(.borderedProminent)
 
-                ValueSlider(title: "Opacidade", value: model.binding(\.opacity, default: 1, key: "opacity"), range: 0...1)
+                ForEach(layer.animators) { a in
+                    AnimatorCard(model: model, layer: layer, animator: a)
+                }
             }
         } else {
             NoSelection()
         }
+    }
+
+    private func presetGrid(_ kind: PresetKind, title: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.caption2).foregroundStyle(.secondary)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 6)], spacing: 6) {
+                ForEach(AnimationPreset.allCases.filter { $0.kind == kind }) { p in
+                    Button {
+                        model.applyPreset(p, duration: Double(presetDuration))
+                    } label: {
+                        Label(p.label, systemImage: p.icon)
+                            .font(.caption)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+        }
+    }
+}
+
+struct AnimatorCard: View {
+    @ObservedObject var model: EditorModel
+    let layer: Layer
+    let animator: TextAnimator
+    @State private var open = true
+
+    var body: some View {
+        VStack(spacing: 8) {
+            HStack {
+                Button { open.toggle() } label: {
+                    Image(systemName: open ? "chevron.down" : "chevron.right")
+                }
+                TextField("Nome", text: Binding(
+                    get: { animator.name },
+                    set: { v in model.updateAnimator(animator.id, key: "name") { $0.name = v } }
+                ))
+                .font(.subheadline.weight(.semibold))
+                Toggle("", isOn: Binding(
+                    get: { animator.enabled },
+                    set: { v in model.updateAnimator(animator.id, key: nil) { $0.enabled = v } }
+                ))
+                .labelsHidden()
+                Button(role: .destructive) { model.removeAnimator(animator.id) } label: { Image(systemName: "trash") }
+            }
+            .buttonStyle(.borderless)
+
+            if open {
+                HStack {
+                    Picker("Baseado em", selection: Binding(
+                        get: { animator.unit },
+                        set: { v in model.updateAnimator(animator.id, key: nil) { $0.unit = v } }
+                    )) {
+                        ForEach(AnimatorUnit.allCases) { u in Text(u.label).tag(u) }
+                    }
+                    .pickerStyle(.segmented)
+                }
+                HStack {
+                    Text("Forma").font(.caption)
+                    Picker("Forma", selection: Binding(
+                        get: { animator.shape },
+                        set: { v in model.updateAnimator(animator.id, key: nil) { $0.shape = v } }
+                    )) {
+                        ForEach(SelectorShape.allCases) { s in Text(s.label).tag(s) }
+                    }
+                    Spacer()
+                }
+                ValueSlider(title: "Suavidade", value: Binding(
+                    get: { animator.smoothness },
+                    set: { v in model.updateAnimator(animator.id, key: "smooth") { $0.smoothness = v } }
+                ), range: 0...100, format: "%.0f%%")
+                HStack {
+                    Toggle("Ordem aleatória", isOn: Binding(
+                        get: { animator.randomize },
+                        set: { v in model.updateAnimator(animator.id, key: nil) { $0.randomize = v } }
+                    ))
+                    .font(.caption)
+                    if animator.randomize {
+                        Stepper("\(animator.seed)", value: Binding(
+                            get: { animator.seed },
+                            set: { v in model.updateAnimator(animator.id, key: "seed") { $0.seed = v } }
+                        ), in: 1...999)
+                        .font(.caption)
+                        .frame(width: 130)
+                    }
+                }
+                Toggle("Mudar cor", isOn: Binding(
+                    get: { animator.useFillColor },
+                    set: { v in model.updateAnimator(animator.id, key: nil) { $0.useFillColor = v } }
+                ))
+                .font(.caption)
+
+                let prefix = animator.id.uuidString
+                let descs = PropertyRegistry.descriptors(for: layer).filter { $0.id.hasPrefix(prefix) }
+                ForEach(descs) { d in
+                    PropRow(model: model, clock: model.clock, layerID: layer.id, desc: d)
+                }
+            }
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.15)))
     }
 }
