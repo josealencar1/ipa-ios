@@ -107,6 +107,8 @@ struct Layer: Codable, Equatable, Identifiable {
     var animators: [TextAnimator] = []
     /// Fica atrás das pessoas do vídeo (oclusão por máscara). Opcional para abrir projetos antigos.
     var occludedByPeopleFlag: Bool?
+    /// Efeitos (brilho, sombra, desfoque, desfoque de movimento). Use `effects`.
+    var effectsData: LayerEffects?
 
     var occludedByPeople: Bool {
         get { occludedByPeopleFlag ?? false }

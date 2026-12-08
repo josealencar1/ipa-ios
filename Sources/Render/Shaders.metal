@@ -119,3 +119,93 @@ fragment float4 mesh_fragment(MeshOut in [[stage_in]],
     float3 outColor = linearToSrgb(color);
     return float4(outColor * alpha, alpha);   // pré-multiplicado
 }
+
+// ---------- Efeitos por camada (desfoque, sombra, brilho, desfoque de movimento) ----------
+// Texturas intermediárias são RGBA16F pré-multiplicadas, mesmo espaço de cor do alvo.
+
+struct FSOut {
+    float4 position [[position]];
+    float2 uv;
+};
+
+vertex FSOut fs_vertex(uint vid [[vertex_id]]) {
+    float2 p = float2(float((vid << 1) & 2), float(vid & 2));
+    FSOut o;
+    o.position = float4(p * 2.0 - 1.0, 0.0, 1.0);
+    o.uv = float2(p.x, 1.0 - p.y);
+    return o;
+}
+
+struct CopyParams {
+    float4 weight;   // x = peso
+};
+
+// Cópia com peso: reduz pela metade (média 2x2 pelo filtro linear) ou acumula subquadros.
+fragment float4 fx_copy(FSOut in [[stage_in]],
+                        texture2d<float> src [[texture(0)]],
+                        constant CopyParams &p [[buffer(0)]]) {
+    constexpr sampler s(address::clamp_to_zero, filter::linear);
+    return src.sample(s, in.uv) * p.weight.x;
+}
+
+struct BlurParams {
+    float2 step;    // tamanho de 1 texel na direção do passe
+    float sigma;    // em texels desta resolução
+    float pad;
+};
+
+// Gaussiano separável (um passe horizontal, outro vertical).
+fragment float4 fx_blur(FSOut in [[stage_in]],
+                        texture2d<float> src [[texture(0)]],
+                        constant BlurParams &p [[buffer(0)]]) {
+    constexpr sampler s(address::clamp_to_zero, filter::linear);
+    float sigma = max(p.sigma, 0.05);
+    int r = min(int(ceil(sigma * 3.0)), 32);
+    float4 acc = float4(0.0);
+    float wsum = 0.0;
+    for (int i = -r; i <= r; i++) {
+        float x = float(i);
+        float w = exp(-(x * x) / (2.0 * sigma * sigma));
+        acc += src.sample(s, in.uv + p.step * x) * w;
+        wsum += w;
+    }
+    return acc / max(wsum, 1e-5);
+}
+
+struct CompositeParams {
+    float4 shadowColor;   // rgb + a = opacidade final
+    float4 glowColor;     // rgb do brilho; a = 1 usa esta cor, 0 usa as cores da camada
+    float2 shadowOffset;  // em UV (y para baixo)
+    float glowIntensity;  // 0 = sem brilho
+    float shadowOn;
+    float useMask;
+    float pad;
+};
+
+// Junta camada + sombra (por baixo) + brilho (somado) e aplica a máscara de pessoas no conjunto.
+fragment float4 fx_composite(FSOut in [[stage_in]],
+                             texture2d<float> base [[texture(0)]],
+                             texture2d<float> shadow [[texture(1)]],
+                             texture2d<float> glow [[texture(2)]],
+                             texture2d<float> peopleMask [[texture(3)]],
+                             constant CompositeParams &p [[buffer(0)]]) {
+    constexpr sampler s(address::clamp_to_zero, filter::linear);
+    constexpr sampler ms(address::clamp_to_edge, filter::linear);
+    float4 c = base.sample(s, in.uv);
+    if (p.shadowOn > 0.5) {
+        float a = saturate(shadow.sample(s, in.uv - p.shadowOffset).a) * p.shadowColor.a;
+        float4 sh = float4(p.shadowColor.rgb * a, a);
+        c = c + sh * (1.0 - c.a);
+    }
+    if (p.glowIntensity > 0.0) {
+        float4 g = glow.sample(s, in.uv);
+        float3 grgb = p.glowColor.a > 0.5 ? p.glowColor.rgb * g.a : g.rgb;
+        // só cor: com a mistura "over" pré-multiplicada isso vira soma sobre o fundo
+        c.rgb += grgb * p.glowIntensity;
+    }
+    if (p.useMask > 0.5) {
+        float m = peopleMask.sample(ms, in.uv).r;
+        c *= 1.0 - smoothstep(0.35, 0.65, m);
+    }
+    return c;
+}

@@ -199,10 +199,85 @@ struct PropertiesPanel: View {
                 ValueSlider(title: "Frequência", value: model.binding(\.transform.wiggleFrequency, default: 2, key: "wiggleF"), range: 0.1...12, format: "%.1f/s")
                 Stepper("Semente \(layer.transform.wiggleSeed)", value: model.binding(\.transform.wiggleSeed, default: 1, key: "wiggleS"), in: 1...999)
                     .font(.caption)
+
+                EffectsSection(model: model, layer: layer)
             }
         } else {
             NoSelection()
         }
+    }
+}
+
+// MARK: - Efeitos (desfoque, sombra, brilho, desfoque de movimento)
+
+struct EffectsSection: View {
+    @ObservedObject var model: EditorModel
+    let layer: Layer
+
+    var body: some View {
+        let fx = layer.effects
+        VStack(spacing: 8) {
+            SectionTitle(text: "EFEITOS")
+            Text("Tamanhos em px de um vídeo 1080p (o export em 4K fica igual). Com o cronômetro ligado, os efeitos também viram keyframes na Timeline.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack {
+                Button("Neon") {
+                    model.updateSelected("fxNeon") { l in
+                        l.text.material = .neon
+                        l.effects.glow.enabled = true
+                        l.effects.glow.useLayerColor = true
+                        l.effects.glow.radius.setValue(36, at: model.keyTime)
+                        l.effects.glow.intensity.setValue(160, at: model.keyTime)
+                    }
+                }
+                Button("Sombra suave") {
+                    model.updateSelected("fxSoftShadow") { l in
+                        l.effects.shadow.enabled = true
+                        l.effects.shadow.softness.setValue(24, at: model.keyTime)
+                        l.effects.shadow.distance.setValue(18, at: model.keyTime)
+                        l.effects.shadow.opacity.setValue(55, at: model.keyTime)
+                    }
+                }
+                Button("Sem efeitos") {
+                    model.updateSelected("fxClear") { $0.effects = LayerEffects() }
+                }
+            }
+            .buttonStyle(.bordered)
+            .font(.caption)
+
+            Toggle("Desfoque", isOn: model.binding(\.effects.blur.enabled, default: false, key: "fxBlurOn"))
+            Toggle("Sombra projetada", isOn: model.binding(\.effects.shadow.enabled, default: false, key: "fxShadowOn"))
+            Toggle("Brilho (glow)", isOn: model.binding(\.effects.glow.enabled, default: false, key: "fxGlowOn"))
+            if fx.glow.enabled {
+                Toggle("Brilho com as cores do texto", isOn: model.binding(\.effects.glow.useLayerColor, default: true, key: "fxGlowColorMode"))
+                    .font(.caption)
+            }
+            Toggle("Desfoque de movimento", isOn: model.binding(\.effects.motionBlur.enabled, default: false, key: "fxMotionOn"))
+            if fx.motionBlur.enabled {
+                ValueSlider(title: "Obturador", value: model.binding(\.effects.motionBlur.shutterAngle, default: 180, key: "fxShutter"),
+                            range: 0...720, format: "%.0f°")
+                Stepper("Amostras por quadro: \(fx.motionBlur.samples)",
+                        value: model.binding(\.effects.motionBlur.samples, default: 8, key: "fxSamples"), in: 2...32)
+                    .font(.caption)
+                Text("Desfoca o que se move: animação do texto e também a câmera rastreada. Mais amostras = mais suave e mais lento.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if fx.needsOffscreen {
+                Text("Camadas com efeito são desenhadas por cima das camadas sem efeito.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            let descs = PropertyRegistry.descriptors(for: layer).filter { $0.group == "Efeitos" }
+            ForEach(descs) { d in
+                PropRow(model: model, clock: model.clock, layerID: layer.id, desc: d)
+            }
+        }
+        .font(.callout)
     }
 }
 

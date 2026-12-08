@@ -59,6 +59,36 @@ enum PropertyRegistry {
             PropDescriptor(id: "extrusion", label: "Profundidade", group: "Aparência",
                            access: .float(\Layer.look.extrusion, 0.001...1, "%.3f")),
         ]
+        // Efeitos: aparecem na timeline quando ligados (ou se já têm keyframes).
+        let fx = layer.effects
+        if fx.blur.enabled || fx.blur.amount.isAnimated {
+            d.append(PropDescriptor(id: "fx-blur", label: "Desfoque", group: "Efeitos",
+                                    access: .float(\Layer.effects.blur.amount, 0...120, "%.0f px")))
+        }
+        if fx.glow.enabled || fx.glow.radius.isAnimated || fx.glow.intensity.isAnimated || fx.glow.color.isAnimated {
+            d.append(PropDescriptor(id: "fx-glowRadius", label: "Brilho: raio", group: "Efeitos",
+                                    access: .float(\Layer.effects.glow.radius, 0...150, "%.0f px")))
+            d.append(PropDescriptor(id: "fx-glowIntensity", label: "Brilho: força", group: "Efeitos",
+                                    access: .float(\Layer.effects.glow.intensity, 0...400, "%.0f%%")))
+            if !fx.glow.useLayerColor {
+                d.append(PropDescriptor(id: "fx-glowColor", label: "Brilho: cor", group: "Efeitos",
+                                        access: .color(\Layer.effects.glow.color)))
+            }
+        }
+        let sh = fx.shadow
+        if sh.enabled || sh.opacity.isAnimated || sh.distance.isAnimated || sh.direction.isAnimated
+            || sh.softness.isAnimated || sh.color.isAnimated {
+            d.append(PropDescriptor(id: "fx-shadowOpacity", label: "Sombra: opacidade", group: "Efeitos",
+                                    access: .float(\Layer.effects.shadow.opacity, 0...100, "%.0f%%")))
+            d.append(PropDescriptor(id: "fx-shadowDistance", label: "Sombra: distância", group: "Efeitos",
+                                    access: .float(\Layer.effects.shadow.distance, 0...200, "%.0f px")))
+            d.append(PropDescriptor(id: "fx-shadowDirection", label: "Sombra: direção", group: "Efeitos",
+                                    access: .float(\Layer.effects.shadow.direction, 0...360, "%.0f°")))
+            d.append(PropDescriptor(id: "fx-shadowSoftness", label: "Sombra: suavidade", group: "Efeitos",
+                                    access: .float(\Layer.effects.shadow.softness, 0...100, "%.0f px")))
+            d.append(PropDescriptor(id: "fx-shadowColor", label: "Sombra: cor", group: "Efeitos",
+                                    access: .color(\Layer.effects.shadow.color)))
+        }
         for (i, a) in layer.animators.enumerated() {
             let p = a.id.uuidString
             let g = a.name

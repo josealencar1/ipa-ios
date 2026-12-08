@@ -10,6 +10,7 @@ targets:
     sources:
       - path: Sources
       - path: ThirdParty/libtess2
+      - path: Resources
     info:
       path: Info.plist
       properties:
@@ -25,6 +26,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.jose.artexto3d
         PRODUCT_NAME: Editor3D
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1"
         MARKETING_VERSION: "2.0"

@@ -6,8 +6,8 @@ enum PresetKind { case entrance, exit, emphasis }
 /// Presets estilo "Animation Presets" do After Effects. Geram keyframes/animadores editáveis
 /// (nada é escondido: depois de aplicar, tudo aparece na timeline).
 enum AnimationPreset: String, CaseIterable, Identifiable {
-    case fadeIn, popIn, slideUp, zoomIn3D, flipIn, typewriter, lettersRise, lettersSpin, lettersPop, wordsPop, lettersRandom
-    case fadeOut, popOut, slideDown, zoomOut3D, typewriterOut, lettersFall, lettersSpinOut
+    case fadeIn, popIn, slideUp, zoomIn3D, flipIn, typewriter, lettersRise, lettersSpin, lettersPop, wordsPop, lettersRandom, blurIn
+    case fadeOut, popOut, slideDown, zoomOut3D, typewriterOut, lettersFall, lettersSpinOut, blurOut
     case pulse, shake, spinOnce
 
     var id: String { rawValue }
@@ -15,9 +15,9 @@ enum AnimationPreset: String, CaseIterable, Identifiable {
     var kind: PresetKind {
         switch self {
         case .fadeIn, .popIn, .slideUp, .zoomIn3D, .flipIn, .typewriter, .lettersRise, .lettersSpin,
-             .lettersPop, .wordsPop, .lettersRandom:
+             .lettersPop, .wordsPop, .lettersRandom, .blurIn:
             return .entrance
-        case .fadeOut, .popOut, .slideDown, .zoomOut3D, .typewriterOut, .lettersFall, .lettersSpinOut:
+        case .fadeOut, .popOut, .slideDown, .zoomOut3D, .typewriterOut, .lettersFall, .lettersSpinOut, .blurOut:
             return .exit
         case .pulse, .shake, .spinOnce:
             return .emphasis
@@ -44,6 +44,8 @@ enum AnimationPreset: String, CaseIterable, Identifiable {
         case .typewriterOut: return "Apagar digitando"
         case .lettersFall: return "Letras caem"
         case .lettersSpinOut: return "Letras giram saída"
+        case .blurIn: return "Desfocado entrando"
+        case .blurOut: return "Desfocar saindo"
         case .pulse: return "Pulsar"
         case .shake: return "Tremer"
         case .spinOnce: return "Giro completo"
@@ -124,6 +126,18 @@ enum AnimationPreset: String, CaseIterable, Identifiable {
             Self.key(&layer.transform.rotation, t1, restRot, .easyEase)
             Self.key(&layer.transform.opacity, t0, 0, .linear)
             Self.key(&layer.transform.opacity, t0 + d * 0.4, restOpacity, .linear)
+        case .blurIn:
+            layer.effects.blur.enabled = true
+            Self.key(&layer.effects.blur.amount, t0, 60, .easeOut)
+            Self.key(&layer.effects.blur.amount, t1, 0, .easyEase)
+            Self.key(&layer.transform.opacity, t0, 0, .linear)
+            Self.key(&layer.transform.opacity, t0 + d * 0.5, restOpacity, .linear)
+        case .blurOut:
+            layer.effects.blur.enabled = true
+            Self.key(&layer.effects.blur.amount, t0, 0, .easyEase)
+            Self.key(&layer.effects.blur.amount, t1, 60, .easeIn)
+            Self.key(&layer.transform.opacity, t0 + d * 0.5, restOpacity, .linear)
+            Self.key(&layer.transform.opacity, t1, 0, .linear)
         case .pulse:
             Self.key(&layer.transform.scale, t0, restScale, .easyEase)
             Self.key(&layer.transform.scale, t0 + d / 2, restScale * 1.15, .easyEase)
