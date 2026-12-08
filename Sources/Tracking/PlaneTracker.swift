@@ -59,50 +59,61 @@ enum PlaneTracker {
         var done = 1
         for direction in [1, -1] {
             var pts = refPts
-            var hCur = Homography.identity
-            var hVel = Homography.identity
+            var hCur = Homography.identity     // referência -> último quadro bom
+            var hVel = Homography.identity     // movimento de um quadro (previsão)
             var prevPyr = refPyr
+            // Âncora (quadro-chave): refinar contra ela corrige a deriva do encadeamento quadro a quadro.
+            var anchorPyr = refPyr
+            var anchorPts = refPts
+            var anchorH = Homography.identity
+            var misses = 0
             var i = referenceIndex + direction
             while i >= 0 && i < n {
                 if isCancelled?() == true { break }
                 let img = video.image(i)
                 let pyr = ImagePyramid(img)
-                let guesses: [SIMD2<Float>] = pts.map { p in
-                    let q = hVel.apply(SIMD2<Double>(Double(p.x), Double(p.y)))
-                    return SIMD2<Float>(Float(q.x), Float(q.y)) - p
+                let ex: ((Float, Float) -> Bool)? = exclude.map { e in { x, y in e(i, x, y) } }
+
+                // 1) quadro a quadro, com previsão pela velocidade (vezes os quadros perdidos)
+                var hPred = hVel
+                for _ in 0..<misses { hPred = hVel.after(hPred) }
+                let step = trackStep(from: prevPyr, to: pyr, points: pts, predict: hPred, exclude: ex)
+                guard let (hStep, kept) = step else {
+                    // Quadro ruim (borrado, alguém passou na frente): pula e tenta o próximo.
+                    misses += 1
+                    if misses > 8 { break }
+                    i += direction
+                    continue
                 }
-                let tracked = KLT.trackChecked(prev: prevPyr, next: pyr, points: pts, guesses: guesses)
-                var src: [SIMD2<Double>] = []
-                var dst: [SIMD2<Double>] = []
-                var dstF: [SIMD2<Float>] = []
-                for (k, t) in tracked.enumerated() {
-                    guard let t = t else { continue }
-                    if exclude?(i, t.x, t.y) == true { continue }
-                    src.append(SIMD2<Double>(Double(pts[k].x), Double(pts[k].y)))
-                    dst.append(SIMD2<Double>(Double(t.x), Double(t.y)))
-                    dstF.append(t)
-                }
-                guard src.count >= 8,
-                      let fitResult = HomographyEstimator.ransac(src, dst, threshold: 1.5) else {
-                    break   // perdeu o rastreamento nesta direção
-                }
-                let hStep = fitResult.0
-                let mask = fitResult.1
-                let kept = (0..<dstF.count).filter { mask[$0] }.map { dstF[$0] }
-                if kept.count < 8 { break }
                 hCur = hStep.after(hCur).normalized
+
+                // 2) refino direto contra a âncora
+                var anchorStale = true
+                let toCur = hCur.after(anchorH.inverse)
+                if let (hA, anchorKept) = trackStep(from: anchorPyr, to: pyr, points: anchorPts, predict: toCur,
+                                                    exclude: ex, minCount: 12),
+                   anchorKept.count * 2 >= anchorPts.count {
+                    hCur = hA.after(anchorH).normalized
+                    anchorStale = false
+                }
+
                 hVel = hStep
                 hs[i] = hCur
                 inl[i] = kept.count
                 pts = kept
+                misses = 0
                 if pts.count < targetFeatures * 6 / 10 {
                     let region = quad.map { q -> SIMD2<Float> in
                         let r = hCur.apply(SIMD2<Double>(Double(q.x), Double(q.y)))
                         return SIMD2<Float>(Float(r.x), Float(r.y))
                     }
-                    let ex: ((Float, Float) -> Bool)? = exclude.map { e in { x, y in e(i, x, y) } }
                     pts += KLT.detect(img, region: region, existing: pts,
                                       maxCount: targetFeatures - pts.count, exclude: ex)
+                }
+                if anchorStale {
+                    anchorPyr = pyr
+                    anchorPts = pts
+                    anchorH = hCur
                 }
                 prevPyr = pyr
                 done += 1
@@ -111,5 +122,31 @@ enum PlaneTracker {
             }
         }
         return PlaneTrackResult(homographies: hs, inliers: inl, referenceIndex: referenceIndex)
+    }
+
+    /// Segue `points` de um quadro a outro (KLT com previsão `predict`) e ajusta uma homografia RANSAC.
+    /// Retorna a homografia e os pontos que sobraram (no quadro de destino).
+    static func trackStep(from a: ImagePyramid, to b: ImagePyramid, points: [SIMD2<Float>], predict: Homography,
+                          exclude: ((Float, Float) -> Bool)?, minCount: Int = 8) -> (Homography, [SIMD2<Float>])? {
+        guard points.count >= minCount else { return nil }
+        let guesses: [SIMD2<Float>] = points.map { p in
+            let q = predict.apply(SIMD2<Double>(Double(p.x), Double(p.y)))
+            return SIMD2<Float>(Float(q.x), Float(q.y)) - p
+        }
+        let tracked = KLT.trackChecked(prev: a, next: b, points: points, guesses: guesses)
+        var src: [SIMD2<Double>] = []
+        var dst: [SIMD2<Double>] = []
+        var dstF: [SIMD2<Float>] = []
+        for (k, t) in tracked.enumerated() {
+            guard let t = t else { continue }
+            if exclude?(t.x, t.y) == true { continue }
+            src.append(SIMD2<Double>(Double(points[k].x), Double(points[k].y)))
+            dst.append(SIMD2<Double>(Double(t.x), Double(t.y)))
+            dstF.append(t)
+        }
+        guard src.count >= minCount, let fit = HomographyEstimator.ransac(src, dst, threshold: 1.5) else { return nil }
+        let kept = (0..<dstF.count).filter { fit.1[$0] }.map { dstF[$0] }
+        guard kept.count >= minCount else { return nil }
+        return (fit.0, kept)
     }
 }

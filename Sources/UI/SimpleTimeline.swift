@@ -92,7 +92,7 @@ struct SimpleTimeline: View {
     // MARK: Miniaturas do vídeo
 
     @ViewBuilder
-    private func filmstrip(map: (Double) -> CGFloat, width: CGFloat) -> some View {
+    private func filmstrip(map: @escaping (Double) -> CGFloat, width: CGFloat) -> some View {
         let x0 = map(0)
         let x1 = map(model.duration)
         let frames = model.filmstrip

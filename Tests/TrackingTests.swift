@@ -185,6 +185,35 @@ final class TrackingTests: XCTestCase {
         }
     }
 
+    /// Um quadro ruim no meio (tela lisa, sem detalhes) não pode parar o rastreamento do resto do vídeo.
+    func testTrackerSurvivesBadFrame() {
+        let W = 320, H = 240, frames = 30
+        let scene = Scene(width: W, height: H)
+        var clean = GrayVideo(width: W, height: H, times: [], frames: [])
+        for i in 0..<frames {
+            clean.times.append(Double(i) / 30)
+            clean.frames.append(scene.render(i, width: W, height: H))
+        }
+        var broken = clean
+        broken.frames[12] = [UInt8](repeating: 128, count: W * H)
+        let quad: [SIMD2<Float>] = [SIMD2<Float>(70, 80), SIMD2<Float>(250, 80), SIMD2<Float>(270, 200), SIMD2<Float>(50, 200)]
+        let a = PlaneTracker.track(video: clean, referenceIndex: 0, quad: quad)
+        let b = PlaneTracker.track(video: broken, referenceIndex: 0, quad: quad)
+        let tracked = b.homographies.filter { $0 != nil }.count
+        var worst = 0.0
+        if let ha = a.homographies[29], let hb = b.homographies[29] {
+            for q in quad {
+                let p = SIMD2<Double>(Double(q.x), Double(q.y))
+                worst = max(worst, simd_length(ha.apply(p) - hb.apply(p)))
+            }
+        }
+        print("TRACK: com quadro ruim \(tracked)/\(frames) quadros, diferença no fim \(worst) px")
+        XCTAssertNil(b.homographies[12])
+        XCTAssertNotNil(b.homographies[29], "rastreamento parou no quadro ruim")
+        XCTAssertGreaterThanOrEqual(tracked, frames - 1)
+        XCTAssertLessThan(worst, 1.5)
+    }
+
     // MARK: Máscaras
 
     func testMaskStoreRoundTripAndSmoothing() throws {
