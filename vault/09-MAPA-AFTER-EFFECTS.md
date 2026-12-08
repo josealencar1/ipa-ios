@@ -55,12 +55,12 @@ Status: ✅ feito (compila + teste automático) · 🟡 feito, só verificado po
 | Texto em caminho | ⏳ F4 |
 
 ## Presets
-21 presets que viram keyframes/animadores visíveis e editáveis na timeline (entrada, saída, ênfase). ✅ teste: todos criam keyframes; Surgir e Máquina de escrever conferidos por valor.
+23 presets (inclui Desfocado entrando/Desfocar saindo) que viram keyframes/animadores visíveis e editáveis na timeline (entrada, saída, ênfase). ✅ teste: todos criam keyframes; Surgir e Máquina de escrever conferidos por valor.
 
 ## Efeitos e render
 | Recurso AE | Status |
 |---|---|
-| Glow, Sombra projetada, Desfoque, Desfoque de movimento | ⏳ próximo passo (pipeline offscreen por camada) |
+| Glow, Sombra projetada, Desfoque, Desfoque de movimento | ✅ animáveis, teste de render (EffectsTests) |
 | Modos de mesclagem, máscaras, track matte | ⏳ F3 |
 | Oclusão atrás de pessoas (Roto automático) | 🟡 Vision + cache + shader (testado com máscara sintética) |
 | Camera tracker 3D | 🟡 planar por superfície (testado com plano sintético); SfM completo ⏳ |

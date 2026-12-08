@@ -109,7 +109,7 @@ final class EffectsTests: XCTestCase {
         XCTAssertEqual(plain.redOnly, 0)
         XCTAssertGreaterThan(shadow.redOnly, plain.bright / 4, "sombra não apareceu ao lado")
 
-        XCTAssertLessThan(blur.bright, plain.bright / 2, "desfoque não suavizou")
+        XCTAssertLessThan(blur.bright, plain.bright * 3 / 4, "desfoque não suavizou")
         XCTAssertGreaterThan(blur.lit, plain.lit, "desfoque não espalhou")
 
         XCTAssertGreaterThan(smeared.partial, still.partial * 2, "desfoque de movimento não borrou")

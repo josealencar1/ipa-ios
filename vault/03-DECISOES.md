@@ -53,3 +53,12 @@ Formato: data · decisão · alternativas · motivo · status (vigente/provisór
 
 ## Pendentes
 - Formato do arquivo de câmera importada do AE — Fase 2.
+
+## Efeitos por camada (2026-12-08)
+- Camada com efeito é desenhada num quadro próprio RGBA16F (MSAA), processada e composta por cima. Camadas sem efeito continuam no passe direto com profundidade.
+- Consequência aceita: camada com efeito fica sempre na frente das camadas sem efeito (não se cruzam em 3D). Avisado na UI.
+- Desfoque gaussiano próprio em shader (separável, com reduções pela metade para raios grandes). Não usei MetalPerformanceShaders para não depender do suporte no simulador e manter o resultado igual em toda GPU.
+- Tamanhos em px de referência 1080p (lado menor), escalados pela resolução do alvo: preview e export 4K iguais.
+- Sombra e brilho saem da camada já desfocada; máscara de pessoas aplicada na composição (sombra e brilho também ficam atrás da pessoa).
+- Desfoque de movimento: N subquadros dentro do obturador (centrado, 180° padrão), média em RGBA16F. Inclui o movimento da câmera rastreada.
+- Ícone do app: minimalista, "T" branco extrudado em azul do sistema (#0A84FF) sobre quase preto (#0B0B0E). Gerado por script (Pillow), arte original; José pediu "minimalista e impactante" depois de recusar a 1ª versão (gradiente + grade).
